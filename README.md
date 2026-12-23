@@ -7,10 +7,13 @@ one shell or program on its own pseudo-terminal (PTY). The `gui` library
 handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
 
-**New in 0.2.0** · [Embed a terminal](#embed-a-terminal) in your own gui
-window. Each session has a separate PTY and scrollback. Programs no longer
-inherit the PTY master of another session. After a program exits, the host
-can keep its output visible and show its exit status.
+**New in 0.3.0** · jterm now requires a Wayland session and uses gui 0.2.0.
+Select your input method in the compositor settings. Clipboard transfers
+now support up to 256 KiB of UTF-8 text.
+
+[Embed a terminal](#embed-a-terminal) in your own gui window. Each session
+has a separate PTY and scrollback. After a program exits, the host can keep
+its output visible and show its exit status.
 
 ![jsh in jterm with Fcitx 5 composing the last Korean syllable](examples/jterm.png)
 

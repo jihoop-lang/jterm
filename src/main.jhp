@@ -86,7 +86,7 @@ fn main(argc: i64, argv: **u8) -> i64 {
     while i < argc {
         let arg = argv[i]
         if equal(arg, "--help") || equal(arg, "-h") { put(1, usage()); return 0 }
-        if equal(arg, "--version") { println("jterm 0.2.0"); return 0 }
+        if equal(arg, "--version") { println("jterm 0.3.0"); return 0 }
         if (equal(arg, "-e") || equal(arg, "--")) && i + 1 < argc {
             args = argv + i + 1
             break
