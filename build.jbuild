@@ -1,3 +1,13 @@
+// gui looks for ../assets next to the real executable. Use the same
+// dependency for the fonts and the compiled code, even without siblings.
+build {
+    exec "mkdir" "-p" "out/bin"
+    exec "${jihoop}" "build" "-O3" "-o" "out/bin/jterm"
+    exec "sh" "-eu" "-c" `gui=$("$1" path gui)
+        ln -sfnT "$gui/assets" out/assets` "assets" "${jihoop}"
+    exec "ln" "-sfnT" "bin/jterm" "out/jterm"
+}
+
 group pty "Linux terminal sessions" {
     matrix "-O0" "-O3"
     each { native "tests/pty.jhp" "${source}" "${variant}" expect }
@@ -74,7 +84,7 @@ fixture headless {
     env "PATH" "${root}/../jbuild/out:${root}/../jihoop-script/out:${root}/../jihoop/out:${path}"
     env "JIHOOP" "${jihoop}"
     env "JIHOOP_SCRIPT" "${script}"
-    env "JIHOOP_GUI_ASSETS" "${root}/../gui/assets"
+    unset "JIHOOP_GUI_ASSETS"
     env "JSH_BIN" "${root}/../jsh/out/jsh"
     env "TUI_BIN" "${root}/../tui/out/tui"
     env "JPM_BIN" "${root}/../jpm/out/jpm"

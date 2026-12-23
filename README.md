@@ -3,21 +3,42 @@
 [한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
 
 A single-window Linux terminal emulator written in Jihoop. Each window
-runs one shell or program on its own pseudo-terminal (PTY). The sibling
+runs one shell or program on its own pseudo-terminal (PTY). The
 `gui` library handles Wayland, X11 and Vulkan. `tui` supplies the character
 boundaries and column widths used by the terminal and its applications.
 
 ![jsh in jterm with Fcitx 5 composing the last Korean syllable](examples/jterm.png)
 
-## Run from the Jihoop workspace
+## Install with jpm
 
-Use the current `jihoop`, `gui` and `tui` checkouts alongside `jterm`.
-The workspace compiler and runtime include UTF-8 encoding, nonblocking
-pipes and descriptor passing used by these sources. Use jbuild from the
-workspace root. If needed, run `./jbuild/bootstrap` and put `$PWD/jbuild/out`
-on PATH. The regular build is offline with these local dependencies.
+[jpm](https://github.com/jihoop-lang/jpm) builds jterm from source and
+installs the matching Nanum Gothic fonts. Use a current Jihoop compiler
+with `std.socket_stream` or the one in the jpm installer.
 
 ```sh
+jpm install jterm
+jterm
+```
+
+Use `jpm update jterm` to rebuild from the latest commit.
+
+## Build from source
+
+Run [jbuild](https://github.com/jihoop-lang/jbuild) from inside the jterm
+checkout. The first build fetches the gui and tui commits in
+[jihoop.lock](jihoop.lock). Later builds can use the cached checkouts offline.
+`out/assets` points to the fonts in the selected gui checkout.
+
+```sh
+jbuild build
+./out/jterm
+```
+
+In a Jihoop workspace, you can obtain the exact commits from sibling Git
+histories without contacting GitHub. Run from the workspace root.
+
+```sh
+(cd jterm && ../jihoop/out/jihoop fetch --local gui ../gui --local tui ../tui)
 jbuild -C jterm build
 ./jterm/out/jterm
 ```
@@ -51,7 +72,8 @@ The default font size is 17 logical pixels, adjustable from 9 to 48.
 jterm looks for Hack, Adwaita Mono or Liberation Mono and uses gui's
 Nanum Gothic fonts for Korean and fallback. Set `JTERM_FONT` to the path
 of a TrueType file to select another primary face. If you move the binary,
-set `JIHOOP_GUI_ASSETS` to the absolute path of `gui/assets`.
+set `JIHOOP_GUI_ASSETS` to the absolute path of the assets. From the
+jterm checkout, use `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`.
 
 ## Input
 
@@ -111,7 +133,8 @@ jbuild -C jterm test grid/reflow keys/composition pty/command
 jbuild -C jterm test render/cells
 ```
 
-The optional `headless` and `wayland` cases use the sibling jway repository,
+The [test manifest](testing/jihoop.jihoop) uses workspace-only display helpers.
+The optional `headless` and `wayland` cases use the sibling jway and gui repositories,
 the workspace Jihoop Script, Vulkan and the normal terminal fonts and keymap.
 jbuild builds the private Wayland compositor automatically. Each case has
 its own home, display socket and input channel. Some cases also exercise

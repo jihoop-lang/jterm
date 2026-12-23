@@ -3,21 +3,42 @@
 [English](README.md) · [소스](src/main.jhp) · [테스트 계획](build.jbuild)
 
 Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 창 하나에 가상 터미널(PTY)
-하나를 연결해 셸이나 프로그램을 실행합니다. 같은 작업 공간의 `gui`가
+하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가
 Wayland와 X11 창, Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
 칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
 
 ![jterm에서 jsh를 열고 Fcitx 5로 마지막 글자를 조합 중인 화면](examples/jterm.png)
 
-## 작업 공간에서 실행하기
+## jpm으로 설치하기
 
-`jterm`과 같은 디렉터리에 현재 작업 공간의 `jihoop`, `gui`, `tui`가 있어야 합니다.
-이 소스는 작업 공간의 컴파일러와 런타임에 추가한 UTF-8 인코딩, 논블로킹 파이프,
-파일 디스크립터 전달 기능을 사용합니다. 작업 공간 루트에서 jbuild를 실행하세요.
-필요하면 `./jbuild/bootstrap`을 실행한 뒤 `$PWD/jbuild/out`을 PATH에 추가합니다.
-로컬 의존성이 준비되면 오프라인으로 빌드할 수 있습니다.
+[jpm](https://github.com/jihoop-lang/jpm)은 소스에서 jterm을 빌드하고
+같은 버전의 gui에서 나눔고딕 글꼴도 함께 설치합니다. `std.socket_stream`이
+있는 최신 Jihoop 컴파일러나 jpm 설치 파일에 포함된 컴파일러를 사용하세요.
 
 ```sh
+jpm install jterm
+jterm
+```
+
+`jpm update jterm`으로 최신 커밋을 받아 다시 빌드할 수 있습니다.
+
+## 소스에서 빌드하기
+
+jterm 저장소 안에서 [jbuild](https://github.com/jihoop-lang/jbuild)를 실행합니다.
+처음 빌드할 때 [jihoop.lock](jihoop.lock)에 고정한 gui와 tui 커밋을 받습니다.
+그다음부터는 캐시를 사용해 오프라인으로 빌드할 수 있습니다.
+`out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
+
+```sh
+jbuild build
+./out/jterm
+```
+
+Jihoop 작업 공간에서는 옆 저장소의 Git 이력에서 고정된 커밋을 가져와
+GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트에서 실행하세요.
+
+```sh
+(cd jterm && ../jihoop/out/jihoop fetch --local gui ../gui --local tui ../tui)
 jbuild -C jterm build
 ./jterm/out/jterm
 ```
@@ -51,7 +72,8 @@ PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 
 Hack, Adwaita Mono, Liberation Mono 순으로 글꼴을 찾고 한글이나 빠진 글자는
 gui에 포함된 나눔고딕으로 표시합니다. `JTERM_FONT`에 TrueType 파일 경로를
 지정하면 기본 글꼴을 바꿀 수 있습니다. 실행 파일을 다른 곳으로 옮겼다면
-`JIHOOP_GUI_ASSETS`에 `gui/assets`의 절대 경로를 지정하세요.
+`JIHOOP_GUI_ASSETS`에 글꼴 디렉터리의 절대 경로를 지정하세요.
+jterm 저장소 안에서는 `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`로 설정합니다.
 
 ## 입력과 단축키
 
@@ -109,7 +131,8 @@ jbuild -C jterm test grid/reflow keys/composition pty/command
 jbuild -C jterm test render/cells
 ```
 
-선택 검사 `headless`와 `wayland`는 이웃한 jway 저장소, 작업 공간의 Jihoop
+[테스트용 매니페스트](testing/jihoop.jihoop)는 작업 공간의 화면 검사 도구를
+사용합니다. 선택 검사 `headless`와 `wayland`는 이웃한 jway와 gui 저장소, 작업 공간의 Jihoop
 Script, Vulkan과 평소에 쓰는 터미널 글꼴과 키맵을 사용합니다. jbuild가 전용
 Wayland 컴포지터를 자동으로 빌드합니다. 검사마다 홈 디렉터리와 화면 소켓,
 입력 채널이 분리됩니다. 일부 항목은 Bash, Vim, tmux도 사용합니다.

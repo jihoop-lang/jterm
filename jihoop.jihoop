@@ -2,5 +2,5 @@ package "jterm" {
     version "0.1.0"
     entry "src/main.jhp"
 }
-dep gui path "../gui"
-dep tui path "../tui"
+dep gui git "https://github.com/jihoop-lang/gui.git" branch "main"
+dep tui git "https://github.com/jihoop-lang/tui.git" branch "main"
