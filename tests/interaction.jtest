@@ -90,6 +90,7 @@ group ime "Desktop input methods in private X11 and D-Bus sessions" optional {
 group kwin "Private KDE Wayland session on a virtual output" optional {
     before {
         use desktop
+        env "JIHOOP_SCRIPT" "${script}"
         env "JIHOOP_GUI_BACKEND" "wayland"
     }
     test fcitx "Switch with Fcitx 5 on Wayland and deliver each committed syllable to the PTY once" {

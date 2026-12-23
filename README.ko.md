@@ -128,8 +128,9 @@ jbuild -C jterm test x11/mouse x11/tmux x11/default x11/exit
 다음 검사에는 임시 홈 디렉터리와 별도의 D-Bus 세션을 씁니다. `ime` 검사는
 Xvfb에서 Fcitx 5 또는 IBus와 해당 클라이언트 라이브러리, 한글 엔진을 씁니다.
 재시작 검사는 xwd와 ImageMagick으로 중단된 조합 표시가 지워지는지 확인합니다.
-`kwin` 검사는 KWin의 가상 Wayland 화면과 `wayland-info`, Qt 6의 `qdbus`를
-씁니다. 입력 검사에는 Python 3, Fcitx 5 또는 IBus Wayland 패널과
+`kwin` 검사는 KWin의 가상 Wayland 화면과 Qt 6의 `qdbus`를 씁니다.
+Jihoop Script로 소켓 상대 PID와 가상 세션을 확인한 뒤에만 입력을 보냅니다.
+입력 검사에는 Fcitx 5 또는 IBus Wayland 패널과
 해당 한글 엔진이 필요합니다.
 창 검사에는 Spectacle과 ImageMagick을 사용해 988×668과 508×360 크기에서
 기본 출력과 공유 메모리 출력을 비교합니다.

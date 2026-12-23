@@ -1,0 +1,76 @@
+// Send events exclusively to the fixture's verified virtual KWin.
+import "@core/lib/libjihoop/socket.jhp" { peer_pid }
+let pid = int(args[0])
+let mode = args[1]
+let socket = unix_connect(env("JBUILD_TMP") + "/run/jterm")
+assert(pid > 0 && peer_pid(socket) == pid &&
+       b"--virtual" in read_bytes("/proc/{pid}/cmdline").split(b"\0"),
+       "expected the private virtual KWin process")
+assert(mode in ["fcitx", "ibus"])
+
+fn word(n) { to_bytes(n, 4, "little") }
+fn uint(data) { int_from_bytes(data, "little") }
+fn wire_string(s) {
+    let data = bytes(s) + b"\0"
+    word(len(data)) + data + bytes((4 - len(data) % 4) % 4)
+}
+fn request(id, op, body) {
+    socket_send(socket, word(id) + word(((8 + len(body)) << 16) | op) + body)
+}
+fn read_exact(n) {
+    var data = b""
+    while len(data) < n {
+        let piece = read_fd(socket, n - len(data), 2000)
+        assert(piece != null && piece != b"", "incomplete Wayland event")
+        data += piece
+    }
+    data
+}
+
+// Resolve the global on this connection. Wait for wl_display.sync before
+// binding it, so a delayed or unrelated announcement cannot select a peer.
+request(1, 1, word(2))
+request(1, 0, word(3))
+let interface = wire_string("org_kde_kwin_fake_input")
+var global = null
+var text_input = false
+while true {
+    let header = read_exact(8)
+    let id = uint(header[:4])
+    let op = uint(header[4:6])
+    let body = read_exact(uint(header[6:]) - 8)
+    if id == 3 && op == 0 { break }
+    assert(id != 1 || op != 0, "KWin rejected registry request")
+    if id == 2 && op == 0 {
+        if body[4:-4] == interface && uint(body[-4:]) >= 4 { global = body[:4] }
+        if body[4:-4] == wire_string("zwp_text_input_manager_v3") { text_input = true }
+    }
+}
+assert(text_input && global != null, "virtual KWin needs text-input-v3 and fake_input v4")
+request(2, 0, global + interface + word(4) + word(4))
+request(4, 0, wire_string("jterm tests") + wire_string("Test a private virtual display"))
+
+fn key(code, pressed) {
+    request(4, 10, word(code) + word(pressed))
+    sleep_ms(15)
+}
+fn type_keys(...codes) {
+    for code in codes { key(code, 1); key(code, 0) }
+}
+fn toggle() {
+    let modifier, trigger = if mode == "fcitx" { [29, 36] } else { [42, 57] }
+    key(modifier, 1)
+    type_keys(trigger)
+    key(modifier, 0)
+    sleep_ms(150)
+}
+sleep_ms(200)
+toggle()
+type_keys(34, 37, 31, 19, 50, 30, 14, 33) // 한금, Backspace, ㄹ
+let deadline = monotonic_ns() + 2000000000
+while file_size("result") == 0 && monotonic_ns() < deadline { sleep_ms(5) }
+write_bytes("partial", read_bytes("result"))
+type_keys(28)
+toggle()
+type_keys(34, 37, 31, 19, 50, 33, 28) // gksrmf, Return
+fd_close(socket)

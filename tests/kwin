@@ -18,15 +18,15 @@ while [ ! -S "$XDG_RUNTIME_DIR/jterm" ]; do
     kill -0 "$daemon"
     sleep 0.04
 done
-wayland-info >interfaces
 qdbus=$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus)
-owner=$("$qdbus" org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.GetConnectionUnixProcessID org.kde.KWin)
+# KWin creates the socket before acquiring its name on the private bus.
+until owner=$("$qdbus" org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.GetConnectionUnixProcessID org.kde.KWin 2>/dev/null); do
+    kill -0 "$daemon"
+    sleep 0.04
+done
 test "$owner" = "$daemon"
 
 if [ "$mode" = fcitx ] || [ "$mode" = ibus ]; then
-    grep -q 'zwp_text_input_manager_v3' interfaces
-    name=$(awk '/org_kde_kwin_fake_input/ {print $NF}' interfaces)
-    test -n "$name"
     read_input
     "$JTERM_BIN" -e sh -c "$stty_reader" >app.log 2>&1 &
     app=$!
@@ -40,7 +40,7 @@ if [ "$mode" = fcitx ] || [ "$mode" = ibus ]; then
         ibus engine hangul || test "$(ibus engine)" = hangul
     fi
     sleep 0.4
-    python3 "$JBUILD_ROOT/testing/kwin-keys.py" "$daemon" "$name" "$mode"
+    "$JIHOOP_SCRIPT" run --offline "$JBUILD_ROOT/testing/kwin-keys.jhps" -- "$daemon" "$mode"
     wait "$app"
     app=
     exit 0

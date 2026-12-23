@@ -131,8 +131,9 @@ The following cases use temporary homes and private D-Bus sessions.
 The `ime` group uses Xvfb with Fcitx 5 or IBus, its client library and
 its Hangul engine. The restart case also uses xwd and ImageMagick to
 check that an interrupted composition disappears. The `kwin` group uses
-a virtual KWin Wayland output, `wayland-info` and Qt 6's `qdbus`. Its
-input cases use Python 3 with Fcitx 5 or the IBus Wayland panel and the
+a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script checks the
+socket peer PID and the virtual session before sending input. The input
+cases use Fcitx 5 or the IBus Wayland panel and the
 matching Hangul engine. The window case uses Spectacle and ImageMagick
 to compare the default and shared-memory frames at 988×668 and 508×360.
 The resize case checks the pixels and PTY dimensions of a 773×491
