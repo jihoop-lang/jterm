@@ -1,0 +1,7 @@
+import "@jway/automation.jhps" as way
+
+let status = way.session(fn(d) {
+    let app = way.launch(d, [env("JTERM_BIN"), "-e", "sh", "-c", "trap '' HUP\nsleep 4 &\nexit 23"])
+    way.wait(app, 3000)
+})
+exit(status)

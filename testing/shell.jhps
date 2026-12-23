@@ -1,0 +1,24 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+way.session(fn(d) {
+    let w = term.shell(d)
+    way.type_text(w, "echo")
+    way.key(w, "Shift+Space")
+    term.line(w, "gksrmf! >>result")
+    term.wait_file("result")
+    way.key(w, "Up")
+    way.key(w, "Return")
+    term.wait_file("result", "gksrmf!\ngksrmf!\n")
+    way.resize(w, 772, 490)
+    term.line(w, "stty size >dimensions")
+    term.wait_file("dimensions")
+    term.line(w, "sleep 20")
+    term.program(w, "sleep")
+    way.key(w, "Ctrl+c")
+    term.program(w, "sleep", false)
+    term.line(w, "jbuild build")
+    term.line(w, "./out/demo >done")
+    term.wait_file("done")
+    term.finish(w)
+})

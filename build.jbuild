@@ -38,6 +38,14 @@ group display "Show a short session on the current desktop" optional {
     }
 }
 
+target compositor "Build the small private Wayland compositor" {
+    exec "${self}" "-C" "../jway" "build"
+}
+
+target egl "Build the private Wayland compositor with DMA-BUF import" {
+    exec "${self}" "-C" "../jway" "build" "egl"
+}
+
 fixture desktop {
     needs build
     env "HOME" "${tmp}"
@@ -56,6 +64,27 @@ fixture desktop {
     unset "DISPLAY"
     unset "XAUTHORITY"
     unset "JIHOOP_GUI_SHM"
+}
+
+fixture headless {
+    needs compositor
+    use desktop
+    env "JWAY" "${root}/../jway/out/jway"
+    env "JWAY_EGL" "${root}/../jway/out/jway-egl"
+    env "PATH" "${root}/../jbuild/out:${root}/../jihoop-script/out:${root}/../jihoop/out:${path}"
+    env "JIHOOP" "${jihoop}"
+    env "JIHOOP_SCRIPT" "${script}"
+    env "JIHOOP_GUI_ASSETS" "${root}/../gui/assets"
+    env "JSH_BIN" "${root}/../jsh/out/jsh"
+    env "TUI_BIN" "${root}/../tui/out/tui"
+    env "JPM_BIN" "${root}/../jpm/out/jpm"
+    env "HISTFILE" "/dev/null"
+    env "SHELL" "/bin/bash"
+    unset "JTERM_FONT"
+    unset "BASH_ENV"
+    unset "ENV"
+    unset "TMUX"
+    unset "TMUX_PANE"
 }
 
 include "tests/interaction.jtest"

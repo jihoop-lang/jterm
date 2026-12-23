@@ -1,7 +1,0 @@
-. "$JBUILD_ROOT/testing/window"
-open_window -e sh -c 'echo "한글"; PS1="$ " exec bash --noprofile --norc'
-xdotool mousemove --window "$id" 16 21 mousedown 1 mousemove --window "$id" 48 21 mouseup 1
-xdotool key ctrl+shift+c
-python3 "$JBUILD_ROOT/testing/clipboard.py"
-wait_file pasted
-close_window

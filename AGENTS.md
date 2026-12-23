@@ -129,7 +129,7 @@ From the workspace root, run `jbuild -C jterm build` and inspect
   compares small and default windows across presentation modes. `kwin/resize`
   checks pixels and PTY dimensions after restoring an odd-width window
   from fullscreen.
-- Send automated input only to private displays. Use the `x11` and `wayland`
+- Send automated input only to private displays. Use the `headless` and `wayland`
   groups for interaction. For input method changes, select `ime/fcitx` or
   `ime/ibus` on X11 and `kwin/fcitx` or `kwin/ibus` on Wayland. See the
   [test prerequisites](README.md#check-a-change) before running optional cases.

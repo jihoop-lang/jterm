@@ -1,0 +1,36 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+way.session(fn(d) {
+    let first = term.open(d, ["sh", "-c", 'echo 한글; PS1="$ " exec bash --noprofile --norc'])
+    way.drag(first, 16, 21, 48, 21)
+    way.key(first, "Ctrl+Shift+c")
+    assert(way.clipboard_get(d) == "한글")
+
+    let second = term.open(d, ["sh", "-c",
+        "stty -echo -icanon; echo ready >ready; dd bs=1 count=6 status=none of=received\n" +
+        "echo \"echo from clipboard $(cat received) >pasted\"; echo ok >printed; exec cat"])
+    term.wait_file("ready")
+    assert(!way.info(first).focused && way.info(second).focused)
+    let before = way.info(second).frame
+    way.key(second, "Ctrl+Shift+v")
+    term.wait_file("received", "한글")
+    term.wait_file("printed")
+    way.info(second, after=before)
+    way.drag(second, 16, 21, 396, 21)
+    way.key(second, "Ctrl+Shift+c")
+    way.sync(second)
+    term.wait_for("selection from second window", fn() {
+        way.clipboard_get(d) == "echo from clipboard 한글 >pasted"
+    })
+    way.focus(first)
+    way.sync(first)
+    let frame = way.info(first).frame
+    way.key(first, "Ctrl+Shift+v")
+    way.info(first, after=frame)
+    way.key(first, "Return")
+    term.wait_file("pasted")
+    term.finish(first)
+    way.request_close(second)
+    way.wait(second.app)
+})

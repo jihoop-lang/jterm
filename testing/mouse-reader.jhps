@@ -1,0 +1,12 @@
+// Record exactly the bytes a mouse-aware terminal application receives.
+terminal_raw(0)
+write_fd(1, b"\x1b[?1002h\x1b[?1006h")
+write_text("ready", "ready\n")
+var data = b""
+while !data.ends_with(b"!") {
+    let block = read_fd(0, 1024, 5000)
+    assert(block != null && block != b"", "mouse stream closed or stalled")
+    data += block
+}
+terminal_restore()
+write_bytes("events", data.replace(b"\x1b", b"ESC"))

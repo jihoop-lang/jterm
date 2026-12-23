@@ -1,0 +1,55 @@
+import "@jway/automation.jhps" as way
+
+pub fn wait_for(description: str, ready: fn, timeout=5000) {
+    let until = monotonic_ns() + timeout * 1000000
+    while !ready() {
+        assert(monotonic_ns() < until, "timed out waiting for {description}")
+        sleep_ms(5)
+    }
+}
+
+pub fn wait_file(path, expected=null) {
+    wait_for(path, fn() {
+        exists(path) && if expected == null { file_size(path) > 0 } else { read_text(path) == expected }
+    })
+}
+
+pub fn open(d, command=[], options=[], vars=null) {
+    let extra = if len(command) > 0 { ["-e", ...command] } else { [] }
+    let argv = [env("JTERM_BIN"), ...options, ...extra]
+    let app = way.launch(d, argv, vars)
+    let w = way.window(d, "jterm", app)
+    way.sync(w)
+    w.app = app
+    w
+}
+
+pub fn shell(d) { open(d, [env("JSH_BIN"), "--private", "--no-config"]) }
+
+pub fn line(w, command) {
+    way.type_text(w, command)
+    way.key(w, "Return")
+}
+
+pub fn finish(w) {
+    line(w, "exit")
+    assert(way.wait(w.app) == 0)
+}
+
+// Inspect only processes spawned by this window's interactive shell.
+fn children(pid) {
+    let records = try { read_text("/proc/{pid}/task/{pid}/children") } catch e { "" }
+    [int(id) for id in records.trim().split(" ") if id != ""]
+}
+
+pub fn program(w, name, present=true) {
+    wait_for("program {name} present={present}", fn() {
+        for shell in children(w.app.pid) {
+            for pid in children(shell) {
+                let cmd = try { read_text("/proc/{pid}/comm").trim() } catch e { "" }
+                if cmd == name { return present }
+            }
+        }
+        !present
+    })
+}

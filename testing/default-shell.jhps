@@ -1,0 +1,19 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+way.session(fn(d) {
+    let w = term.open(d)
+    term.line(w, 'test -n "$BASH_VERSION" && echo bash >shell')
+    term.wait_file("shell")
+    term.line(w, "seq 1 10000 && echo ready >ready")
+    term.wait_file("ready")
+    way.key(w, "Shift+PageUp")
+    way.key(w, "Shift+PageDown")
+    way.key(w, "Ctrl+=")
+    term.line(w, "stty size >larger")
+    term.wait_file("larger")
+    way.key(w, "Ctrl+0")
+    term.line(w, "stty size >reset")
+    term.wait_file("reset")
+    term.finish(w)
+})

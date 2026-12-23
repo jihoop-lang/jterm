@@ -1,0 +1,23 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+way.session(fn(d) {
+    let w = term.shell(d)
+    for command, name, keys in [['"$TUI_BIN"', "tui", ["Right", "Left", "q"]],
+                                ['"$JPM_BIN"', "jpm", ["Down", "Up", "l", "q"]]] {
+        term.line(w, command)
+        term.program(w, name)
+        for key in keys { way.key(w, key) }
+        term.program(w, name, false)
+    }
+    term.line(w, "vi -u NONE -i NONE edited")
+    term.program(w, "vi")
+    way.type_text(w, "ijterm")
+    way.key(w, "Escape")
+    term.line(w, ":wq")
+    term.wait_file("edited")
+    term.program(w, "vi", false)
+    term.line(w, "echo restored >done")
+    term.wait_file("done")
+    term.finish(w)
+})

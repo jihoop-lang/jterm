@@ -111,21 +111,24 @@ jbuild -C jterm test grid/reflow keys/composition pty/command
 jbuild -C jterm test render/cells
 ```
 
-The optional `x11` cases send input only to a private Xvfb server. They
-use `xvfb-run`, xauth, xdotool, Bash, pgrep, Vim, tmux and Python with Tk.
-Build the local programs before trying the interactive cases.
+The optional `headless` and `wayland` cases use the sibling jway repository,
+the workspace Jihoop Script, Vulkan and the normal terminal fonts and keymap.
+jbuild builds the private Wayland compositor automatically. Each case has
+its own home, display socket and input channel. Some cases also exercise
+Bash, Vim and tmux. Build the sibling programs for `shell` and `programs`.
 
 ```sh
 jbuild -C jsh build
 jbuild -C tui build
 jbuild -C jpm build
-jbuild -C jterm test x11/shell x11/programs x11/clipboard
-jbuild -C jterm test x11/mouse x11/tmux x11/default x11/exit
+jbuild -C jterm test headless/shell headless/programs headless/clipboard
+jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```
 
-`jbuild -C jterm test wayland/input` checks ordinary key input and
-Korean clipboard transfer with `wl-copy` and `wl-paste`. It runs Weston's
-X11 backend, Pixman renderer and kiosk shell inside Xvfb.
+`jbuild -C jterm test wayland/input` checks ordinary key input and Korean
+clipboard transfer with the compositor. `headless/clipboard` copies in both
+directions between two live jterm clients. `headless/mouse` uses a Script
+program in raw terminal mode to check the exact bytes delivered to the PTY.
 
 The following cases use temporary homes and private D-Bus sessions.
 The `ime` group uses Xvfb with Fcitx 5 or IBus, its client library and

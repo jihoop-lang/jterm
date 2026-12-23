@@ -1,0 +1,37 @@
+import "@jway/automation.jhps" as way
+import "@std/testing.jhps" { run_checked, with_cleanup }
+import "terminal.jhps" as term
+
+let mux = ["tmux", "-S", cwd() + "/mux"]
+fn windows() { run_checked([...mux, "list-windows", "-F", "#{{window_index}}"]).stdout }
+
+way.session(fn(d) {
+    with_cleanup(fn(defer) {
+        let vars = env()
+        vars.GREETING = "안녕"
+        defer(fn() { if exists("mux") { run([...mux, "kill-server"]) } })
+        let w = term.open(d, [...mux, "-f", "/dev/null", "new-session", "-s", "jterm"], vars=vars)
+        term.wait_for("tmux server", fn() { exists("mux") && run([...mux, "has-session"]).status == 0 })
+        term.line(w, "echo first >first")
+        term.wait_file("first")
+        way.key(w, "Ctrl+b")
+        way.key(w, "c")
+        term.wait_for("second tmux window", fn() { windows() == "0\n1\n" })
+        term.line(w, "echo second >second")
+        term.wait_file("second")
+        write_text("windows", windows())
+        way.resize(w, 772, 490)
+        term.wait_for("tmux pane resize", fn() {
+            run_checked([...mux, "display-message", "-p", "#{{pane_height}} #{{pane_width}}"]).stdout == "19 74\n"
+        })
+        term.line(w, "stty size >size")
+        term.wait_file("size")
+        term.line(w, "exit")
+        term.wait_for("first tmux window", fn() { windows() == "0\n" })
+        term.line(w, 'echo "$GREETING" && echo ready >ready')
+        term.wait_file("ready")
+        let capture = run_checked([...mux, "capture-pane", "-p"]).stdout.split("\n")
+        write_text("capture", join([line + "\n" for line in capture if line == "안녕"], ""))
+        term.finish(w)
+    })
+})

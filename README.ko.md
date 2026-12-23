@@ -109,21 +109,24 @@ jbuild -C jterm test grid/reflow keys/composition pty/command
 jbuild -C jterm test render/cells
 ```
 
-선택 검사인 `x11`은 별도의 Xvfb 서버에만 입력을 보냅니다. `xvfb-run`,
-xauth, xdotool, Bash, pgrep, Vim, tmux, Tk를 지원하는 Python을 사용합니다.
-상호작용을 검사하기 전에 로컬 프로그램을 빌드하세요.
+선택 검사 `headless`와 `wayland`는 이웃한 jway 저장소, 작업 공간의 Jihoop
+Script, Vulkan과 평소에 쓰는 터미널 글꼴과 키맵을 사용합니다. jbuild가 전용
+Wayland 컴포지터를 자동으로 빌드합니다. 검사마다 홈 디렉터리와 화면 소켓,
+입력 채널이 분리됩니다. 일부 항목은 Bash, Vim, tmux도 사용합니다.
+`shell`과 `programs`를 확인하려면 먼저 이웃한 프로그램을 빌드하세요.
 
 ```sh
 jbuild -C jsh build
 jbuild -C tui build
 jbuild -C jpm build
-jbuild -C jterm test x11/shell x11/programs x11/clipboard
-jbuild -C jterm test x11/mouse x11/tmux x11/default x11/exit
+jbuild -C jterm test headless/shell headless/programs headless/clipboard
+jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```
 
-`jbuild -C jterm test wayland/input`은 Xvfb 안에 Weston을 띄워 일반 키 입력과
-`wl-copy`, `wl-paste`를 이용한 한글 클립보드 전송을 검사합니다. Weston의 X11
-백엔드, Pixman 렌더러, 키오스크 셸이 필요합니다.
+`jbuild -C jterm test wayland/input`은 일반 키 입력과 컴포지터와의 한글
+클립보드 전송을 검사합니다. `headless/clipboard`는 실제 jterm 창 두 개 사이에서
+양방향으로 복사합니다. `headless/mouse`는 터미널을 raw 모드로 전환한 Script
+프로그램으로 PTY에 도착한 바이트를 대조합니다.
 
 다음 검사에는 임시 홈 디렉터리와 별도의 D-Bus 세션을 씁니다. `ime` 검사는
 Xvfb에서 Fcitx 5 또는 IBus와 해당 클라이언트 라이브러리, 한글 엔진을 씁니다.

@@ -1,0 +1,21 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+way.session(fn(d) {
+    let reader = env("JBUILD_ROOT") + "/testing/mouse-reader.jhps"
+    let w = term.open(d, [env("JIHOOP_SCRIPT"), "run", "--offline", reader])
+    term.wait_file("ready")
+    way.motion(w, 36, 40)
+    way.click(w, "middle")
+    way.key_down(w, "Ctrl")
+    way.click(w, "right")
+    way.key_up(w, "Ctrl")
+    way.drag(w, 16, 17, 46, 18)
+    way.scroll(w, -10)
+    // Holding Shift keeps this drag local even in SGR mouse mode.
+    way.key_down(w, "Shift")
+    way.drag(w, 46, 18, 96, 18)
+    way.key_up(w, "Shift")
+    way.type_text(w, "!")
+    assert(way.wait(w.app) == 0)
+})

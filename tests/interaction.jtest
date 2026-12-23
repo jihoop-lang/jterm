@@ -1,53 +1,42 @@
-group x11 "Keyboard and shell interaction on a private Xvfb server" optional {
-    before {
-        needs build
-        env "PATH" "${root}/../jbuild/out:${root}/../jihoop/out:${path}"
-        env "JIHOOP" "${jihoop}"
-        env "JIHOOP_GUI_BACKEND" "x11"
-        env "HOME" "${tmp}"
-        env "JTERM_BIN" "${bin}"
-        env "JSH_BIN" "${root}/../jsh/out/jsh"
-        env "TUI_BIN" "${root}/../tui/out/tui"
-        env "JPM_BIN" "${root}/../jpm/out/jpm"
-        cwd "${tmp}"
-    }
+group headless "Keyboard, pointer and shell interaction on private jway outputs" optional {
+    before { use headless }
     test shell "Pass unclaimed Shift+Space through to jsh, recall history, resize, interrupt and build" {
         write "jihoop.jihoop" `package "demo" { entry "main.jhp" }`
         write "main.jhp" `import std.io
 fn main() { io.println("built") }
 `
-        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/shell" timeout 35
+        exec "${script}" "run" "--offline" "${root}/testing/shell.jhps" timeout 35
         exec "cat" "result" stdout "gksrmf!\ngksrmf!\n"
         exec "cat" "dimensions" stdout "20 74\n"
         exec "cat" "done" stdout "built\n"
     }
     test programs "Navigate the tui gallery, jpm and a Vim session before returning to the shell" {
-        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/programs" timeout 35
+        exec "${script}" "run" "--offline" "${root}/testing/programs.jhps" timeout 35
         exec "cat" "edited" stdout "jterm\n"
         exec "cat" "done" stdout "restored\n"
     }
-    test clipboard "Copy UTF-8 from jterm into a second X11 client and paste back into bash" {
-        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/clipboard" timeout 30
+    test clipboard "Exchange UTF-8 between two real terminal windows and paste into bash" {
+        exec "${script}" "run" "--offline" "${root}/testing/clipboard.jhps" timeout 30
         exec "cat" "pasted" stdout "from clipboard 한글\n"
     }
     test mouse "Send SGR drag, wheel and modified buttons while keeping Shift-selection local" {
-        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/mouse" timeout 20
+        exec "${script}" "run" "--offline" "${root}/testing/mouse.jhps" timeout 20
         exec "cat" "events" stdout "ESC[<1;3;2MESC[<1;3;2mESC[<18;3;2MESC[<18;3;2mESC[<0;1;1MESC[<32;4;1MESC[<0;4;1mESC[<64;4;1M!"
     }
     test tmux "Create and switch tmux windows, resize the PTY and read Hangul from the pane" {
-        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/tmux" timeout 30
+        exec "${script}" "run" "--offline" "${root}/testing/tmux.jhps" timeout 30
         exec "cat" "windows" stdout "0\n1\n"
         exec "cat" "size" stdout "19 74\n"
         exec "cat" "capture" stdout "안녕\n"
     }
     test default "Start SHELL, scroll after a burst of output and restore the initial font size" {
-        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/default-shell" timeout 30
+        exec "${script}" "run" "--offline" "${root}/testing/default-shell.jhps" timeout 30
         exec "cat" "shell" stdout "bash\n"
         exec "cat" "larger" stdout "26 87\n"
         exec "cat" "reset" stdout "28 96\n"
     }
     test exit "Return the shell's status even while a background job keeps the slave PTY open" {
-        exec "xvfb-run" "-a" "timeout" "3" "${bin}" "-e" "sh" "-c" "trap '' HUP\nsleep 4 &\nexit 23" status 23 timeout 8
+        exec "${script}" "run" "--offline" "${root}/testing/exit.jhps" status 23 timeout 8
     }
 }
 
@@ -60,14 +49,10 @@ group render "Offscreen Vulkan terminal pixels" optional {
     }
 }
 
-group wayland "Private nested Wayland sessions" optional {
-    test input "Pass unclaimed Shift+Space through and exchange Korean text with wl-clipboard in Weston" {
-        needs build
-        env "JIHOOP_GUI_BACKEND" "wayland"
-        env "HOME" "${tmp}"
-        env "JTERM_BIN" "${bin}"
-        cwd "${tmp}"
-        exec "xvfb-run" "-a" "-s" "-screen 0 1200x900x24" "sh" "${root}/tests/wayland" timeout 35
+group wayland "Native Wayland sessions with jway" optional {
+    before { use headless }
+    test input "Pass unclaimed Shift+Space through and exchange Korean text with the compositor" {
+        exec "${script}" "run" "--offline" "${root}/testing/wayland.jhps" timeout 35
         exec "cat" "typed" stdout "gksrmf\n"
         exec "cat" "pasted" stdout "붙여넣기\n"
     }

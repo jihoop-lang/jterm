@@ -1,0 +1,25 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+way.session(fn(d) {
+    let w = term.open(d, ["bash", "--noprofile", "--norc", "-c",
+        "for row in {{1..26}}; do printf '한%.0s' {{1..46}}; echo; done\n" +
+        "echo ready >ready; exec bash --noprofile --norc"])
+    term.wait_file("ready")
+    way.drag(w, 340, 360, 500, 360)
+    way.key(w, "Ctrl+Shift+c")
+    let value = way.clipboard_get(d)
+    assert(value != "" && value.replace("한", "") == "", "unexpected selection {value}")
+    way.type_text(w, "echo")
+    way.key(w, "Shift+Space")
+    term.line(w, "gksrmf >typed")
+    term.wait_file("typed")
+    way.clipboard_set(d, "echo 붙여넣기 >pasted")
+    way.sync(w)
+    let frame = way.info(w).frame
+    way.key(w, "Ctrl+Shift+v")
+    way.info(w, after=frame)
+    way.key(w, "Return")
+    term.wait_file("pasted")
+    term.finish(w)
+})
