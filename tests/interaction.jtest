@@ -80,28 +80,10 @@ group wayland "Native Wayland sessions with jway" optional {
     }
 }
 
-group ime "Desktop input methods on private Xwayland and D-Bus sessions" optional {
-    before {
-        use headless
-        env "XDG_SESSION_TYPE" "x11"
-        env "XDG_STATE_HOME" "${tmp}/state"
-        unset "XDG_CURRENT_DESKTOP"
-        unset "KDE_FULL_SESSION"
-    }
-    each {
-        exec "dbus-run-session" "--" "${script}" "run" "--offline" "${root}/testing/ime.jhps" "--" "${source}" timeout 25
-        exec "cat" "result" expect
-    }
-    case fcitx "Use Fcitx 5's custom Ctrl+J, edit preedit text and commit it before Return" "fcitx" stdout "한글\ngksrmf\n"
-    case ibus "Use ibus-hangul's own toggle, edit the preedit and return to Latin input" "ibus" stdout "한글\ngksrmf\n"
-    case restart "Clear an interrupted preedit, pass through raw keys and reconnect to Fcitx 5" "restart" stdout "gksrmf\n한글\n"
-}
-
 group kwin "Private KDE Wayland session on a virtual output" optional {
     before {
         use desktop
         env "JIHOOP_SCRIPT" "${script}"
-        env "JIHOOP_GUI_BACKEND" "wayland"
     }
     test fcitx "Switch with Fcitx 5 on Wayland and deliver each committed syllable to the PTY once" {
         exec "dbus-run-session" "--" "sh" "${root}/tests/kwin" "fcitx" timeout 25

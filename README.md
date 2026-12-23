@@ -4,7 +4,7 @@
 
 A Linux terminal emulator written in Jihoop. The standalone window runs
 one shell or program on its own pseudo-terminal (PTY). The `gui` library
-handles Wayland, X11 and Vulkan. `tui` supplies character boundaries and
+handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
 
 **New in 0.2.0** · [Embed a terminal](#embed-a-terminal) in your own gui
@@ -71,11 +71,10 @@ line returns 2. An unavailable executable returns 126 or 127.
 ```
 
 The runtime needs x86-64 or AArch64 Linux, glibc 2.34 or later,
-`libxkbcommon.so.0`, a local Wayland or X11 session and a Vulkan 1.1
+`libxkbcommon.so.0`, a local Wayland session and a Vulkan 1.1
 driver. PTY creation uses `/dev/ptmx` and the Linux `TIOCGPTPEER` ioctl.
-Mesa lavapipe works for software rendering. Automatic display
-selection tries Wayland first. Set `JIHOOP_GUI_BACKEND` to `wayland`
-or `x11` to choose one. `JIHOOP_GUI_SHM=1` uses Wayland shared memory.
+Mesa lavapipe works for software rendering. Set `JIHOOP_GUI_SHM=1`
+to force Wayland shared memory.
 
 The default font size is 17 logical pixels, adjustable from 9 to 48.
 jterm looks for Hack, Adwaita Mono or Liberation Mono and uses gui's
@@ -92,12 +91,10 @@ committed text to the program. For example, enable Hangul in your desktop
 input method and type `gksrmf` with the two-set layout to enter `한글`.
 If the desktop leaves Shift+Space unassigned, it types a space.
 
-On Wayland, choose the input method in the compositor's settings.
-jterm uses `text-input-v3` and reports the cursor position without
-sharing the terminal contents. On X11, gui uses `XMODIFIERS`
-(`@im=fcitx` or `@im=ibus`) and the matching optional client library,
-`libFcitx5GClient.so.2` or `libibus-1.0.so.5`. If the input method is
-unavailable, ordinary layout-aware keys still work.
+Choose the input method in the Wayland compositor's settings. jterm
+uses `text-input-v3` to report the cursor position without sharing the
+terminal contents. If the input method is unavailable, ordinary
+layout-aware keys still work.
 
 | Action | Shortcut |
 | --- | --- |
@@ -108,7 +105,7 @@ unavailable, ordinary layout-aware keys still work.
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
 
-The clipboard accepts up to 262,016 bytes of UTF-8 text per transfer.
+The clipboard accepts up to 256 KiB of UTF-8 text per transfer.
 Control bytes are filtered and bracketed paste is used when requested by
 the application. Pasting line breaks into a shell can run commands.
 
@@ -167,7 +164,7 @@ jbuild -C jterm test pty/isolation render/embedded render/cells
 ```
 
 The [test manifest](testing/jihoop.jihoop) uses workspace-only display helpers.
-The optional `headless` and `wayland` cases use the sibling jway and gui repositories,
+The optional `headless` and `wayland` cases use the sibling jway repository,
 the workspace Jihoop Script, Vulkan and the normal terminal fonts and keymap.
 jbuild builds the private Wayland compositor automatically. Each case has
 its own home, display socket and input channel. Some cases also exercise
@@ -198,11 +195,7 @@ jbuild -C jterm test wayland/input wayland/composition wayland/resize
 jbuild -C jterm test wayland/window
 ```
 
-The following cases use temporary homes and private D-Bus sessions.
-The `ime` group starts Xwayland inside jway with Fcitx 5 or IBus, its
-client library and its Hangul engine. The restart case compares the
-actual frames before, during and after an interrupted composition.
-The `kwin` group uses
+The optional `kwin` group uses a temporary home, a private D-Bus session,
 a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script checks the
 socket peer PID and the virtual session before sending input. The input
 cases use Fcitx 5 or the IBus Wayland panel and the
@@ -212,10 +205,9 @@ The resize case checks the pixels and PTY dimensions of a 773×491
 window before and after a fullscreen transition in that virtual session.
 
 ```sh
-jbuild -C jterm test ime/fcitx ime/ibus ime/restart
 jbuild -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
 ```
 
-`display/wayland` and `display/x11` briefly open windows on the current
+`display/wayland` briefly opens a window on the current
 desktop without generating input. `compile/linux` cross-builds both Linux
 architectures.

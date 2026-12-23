@@ -4,7 +4,7 @@
 
 Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 단독으로 실행하면 창 하나에 가상
 터미널(PTY) 하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가
-Wayland와 X11 창, Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
+Wayland 창과 Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
 칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
 
 **0.2.0의 새 기능** · [다른 gui 앱의 창에 터미널을 넣을 수 있습니다](#다른-창에-터미널-넣기).
@@ -71,10 +71,9 @@ PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 
 ```
 
 실행에는 x86-64 또는 AArch64 Linux, glibc 2.34 이상, `libxkbcommon.so.0`,
-로컬 Wayland 또는 X11 세션과 Vulkan 1.1 드라이버가 필요합니다.
+로컬 Wayland 세션과 Vulkan 1.1 드라이버가 필요합니다.
 PTY를 열 때 `/dev/ptmx`와 Linux의 `TIOCGPTPEER` ioctl을 사용합니다. 소프트웨어
-렌더링에는 Mesa lavapipe를 쓸 수 있습니다. 기본으로 Wayland를 먼저 시도합니다.
-`JIHOOP_GUI_BACKEND`를 `wayland` 또는 `x11`로 설정하면 직접 선택할 수 있습니다.
+렌더링에는 Mesa lavapipe를 쓸 수 있습니다.
 `JIHOOP_GUI_SHM=1`을 주면 Wayland에서 공유 메모리를 씁니다.
 
 기본 글자 크기는 논리 픽셀 기준 17이고 9부터 48까지 조절할 수 있습니다.
@@ -91,10 +90,8 @@ jterm 저장소 안에서는 `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/asset
 입력기를 한글 두벌식으로 전환하고 `gksrmf`를 누르면 `한글`이 입력됩니다.
 입력기에서 Shift+Space를 사용하지 않으면 공백이 입력됩니다.
 
-Wayland에서는 데스크톱 설정에서 입력기를 선택하세요. jterm은
+Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 `text-input-v3`로 커서 위치를 알리고 터미널 내용은 공유하지 않습니다.
-X11에서는 gui가 `XMODIFIERS` 설정(`@im=fcitx` 또는 `@im=ibus`)에 따라
-`libFcitx5GClient.so.2` 또는 `libibus-1.0.so.5`를 사용합니다.
 입력기를 연결할 수 없어도 일반 키는 키보드 배열에 맞게 동작합니다.
 
 | 동작 | 조작 |
@@ -107,7 +104,7 @@ X11에서는 gui가 `XMODIFIERS` 설정(`@im=fcitx` 또는 `@im=ibus`)에 따라
 | 실행 중인 명령 중단 | Ctrl+C |
 | 제목 표시줄이 없는 Wayland 창 이동 | 위쪽 여백 드래그 |
 
-클립보드는 한 번에 UTF-8 텍스트 262,016바이트까지 처리합니다. 붙여넣을 때
+클립보드는 한 번에 UTF-8 텍스트 256 KiB까지 처리합니다. 붙여넣을 때
 제어 문자를 거르고 프로그램이 요청하면 붙여넣기 시작과 끝을 표시합니다.
 셸에 여러 줄을 붙여넣으면 명령이 실행될 수 있습니다.
 
@@ -164,7 +161,7 @@ jbuild -C jterm test pty/isolation render/embedded render/cells
 ```
 
 [테스트용 매니페스트](testing/jihoop.jihoop)는 작업 공간의 화면 검사 도구를
-사용합니다. 선택 검사 `headless`와 `wayland`는 이웃한 jway와 gui 저장소, 작업 공간의 Jihoop
+사용합니다. 선택 검사 `headless`와 `wayland`는 이웃한 jway 저장소, 작업 공간의 Jihoop
 Script, Vulkan과 평소에 쓰는 터미널 글꼴과 키맵을 사용합니다. jbuild가 전용
 Wayland 컴포지터를 자동으로 빌드합니다. 검사마다 홈 디렉터리와 화면 소켓,
 입력 채널이 분리됩니다. 일부 항목은 Bash, Vim, tmux도 사용합니다.
@@ -195,11 +192,8 @@ jbuild -C jterm test wayland/input wayland/composition wayland/resize
 jbuild -C jterm test wayland/window
 ```
 
-다음 검사에는 임시 홈 디렉터리와 별도의 D-Bus 세션을 씁니다. `ime` 검사는
-jway에 Xwayland를 띄우고 Fcitx 5 또는 IBus와 해당 클라이언트 라이브러리,
-한글 엔진을 씁니다. 재시작 검사는 조합 전과 조합 중, 입력기 종료 후의
-실제 화면을 비교해 중단된 조합 표시가 사라지는지 확인합니다.
-`kwin` 검사는 KWin의 가상 Wayland 화면과 Qt 6의 `qdbus`를 씁니다.
+선택 검사 `kwin`은 임시 홈 디렉터리와 별도의 D-Bus 세션에서
+KWin의 가상 Wayland 화면과 Qt 6의 `qdbus`를 씁니다.
 Jihoop Script로 소켓 상대 PID와 가상 세션을 확인한 뒤에만 입력을 보냅니다.
 입력 검사에는 Fcitx 5 또는 IBus Wayland 패널과
 해당 한글 엔진이 필요합니다.
@@ -209,10 +203,9 @@ Jihoop Script로 소켓 상대 PID와 가상 세션을 확인한 뒤에만 입�
 복원한 뒤 화면과 PTY의 행·열 수가 같은지 비교합니다.
 
 ```sh
-jbuild -C jterm test ime/fcitx ime/ibus ime/restart
 jbuild -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
 ```
 
-`display/wayland`와 `display/x11`은 현재 데스크톱에 잠깐 창을 열고
+`display/wayland`는 현재 데스크톱에 잠깐 창을 열고
 자동 입력은 보내지 않습니다. `compile/linux`는 지원하는 두 Linux
 아키텍처의 실행 파일을 교차 빌드합니다.

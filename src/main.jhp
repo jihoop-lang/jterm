@@ -10,7 +10,7 @@ const COLS = 96
 const ROWS = 28
 
 fn usage() -> *u8 {
-    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland or X11 terminal.\nUse -e or -- to run a program with its arguments.\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
+    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland terminal.\nUse -e or -- to run a program with its arguments.\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
 }
 
 fn run(w: *ui.Window, app: *term.Terminal) -> bool {
@@ -53,11 +53,11 @@ fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64) -> i64 {
     let width = view.cell_width(size) * COLS + view.PAD_X * 2
     let height = view.cell_height(size) * ROWS + view.PAD_Y * 2
     var rc = 0
-    if !ui.open(w, "jterm", width, height, entries) { rc = error("could not open a Wayland or X11 window with Vulkan") }
+    if !ui.open(w, "jterm", width, height, entries) { rc = error("could not open a Wayland window with Vulkan") }
     else if !ui.enable_keyboard(w) { rc = error("could not load the keyboard layout (libxkbcommon.so.0)") }
     else if !ui.minimum(w, 220, 130) { rc = error("could not initialize the terminal dimensions") }
     else {
-        ui.enable_text_input(w, entries, ui.TerminalText)
+        ui.enable_text_input(w, ui.TerminalText)
         var font = zeroed(ui.CellFont)
         font.pixels = size
         rc = term.open(app, w, a, ui.rect(0, 0, w.width, w.height), font, args, entries)

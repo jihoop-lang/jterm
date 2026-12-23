@@ -34,9 +34,10 @@ if [ "$mode" = fcitx ] || [ "$mode" = ibus ]; then
         until fcitx5-remote --check -n >/dev/null 2>&1; do kill -0 "$daemon"; sleep 0.04; done
     else
         until ibus list-engine 2>/dev/null | grep -q hangul; do kill -0 "$daemon"; sleep 0.08; done
-        # The CLI also tries setxkbmap, which requires an X display.
-        # Check the actual Wayland engine even if that step fails.
-        ibus engine hangul || test "$(ibus engine)" = hangul
+        # Select the engine on the private IBus connection. KWin owns the keymap.
+        "$qdbus" --bus "$(ibus address)" org.freedesktop.IBus /org/freedesktop/IBus \
+            org.freedesktop.IBus.SetGlobalEngine hangul
+        test "$(ibus engine)" = hangul
     fi
     sleep 0.4
     "$JIHOOP_SCRIPT" run --offline "$JBUILD_ROOT/testing/kwin-keys.jhps" -- "$daemon" "$mode"

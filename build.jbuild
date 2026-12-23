@@ -40,11 +40,6 @@ group compile "Linux cross-builds" optional {
 group display "Show a short session on the current desktop" optional {
     before { needs build }
     test wayland "Open a Wayland window with its XKB map and return the command's status" {
-        env "JIHOOP_GUI_BACKEND" "wayland"
-        run "-e" "sh" "-c" "echo 'jterm   안녕하세요'; sleep 0.35; exit 23" status 23 timeout 15
-    }
-    test x11 "Open an X11 window with its server layout and return the command's status" {
-        env "JIHOOP_GUI_BACKEND" "x11"
         run "-e" "sh" "-c" "echo 'jterm   안녕하세요'; sleep 0.35; exit 23" status 23 timeout 15
     }
 }
@@ -119,8 +114,10 @@ group cli "Command line and startup errors" {
     test program "Reject a missing program" { run "-e" status 2 diagnostic "Usage" }
     test size "Reject a font size outside the supported range" { run "--font-size" "49" status 2 diagnostic "Usage" }
     test startup "Cancel the pending command if window creation fails" {
-        env "JIHOOP_GUI_BACKEND" "unavailable"
-        run "-e" "touch" "${tmp}/ran" status 1 diagnostic "could not open"
+        env "WAYLAND_DISPLAY" "${tmp}/missing"
+        unset "WAYLAND_SOCKET"
+        unset "DISPLAY"
+        run "-e" "touch" "${tmp}/ran" status 1 diagnostic "could not open a Wayland window"
         exec "test" "!" "-f" "${tmp}/ran"
     }
 }

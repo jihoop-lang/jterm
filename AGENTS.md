@@ -136,6 +136,6 @@ From the workspace root, run `jbuild -C jterm build` and inspect
   The optional `kwin/window` and `kwin/resize` cases exercise a desktop
   compositor with the same grid.
 - Send automated input only to private displays. Use the `headless` and `wayland`
-  groups for interaction. For input method changes, select `ime/fcitx` or
-  `ime/ibus` on X11 and `kwin/fcitx` or `kwin/ibus` on Wayland. See the
+  groups for interaction. For desktop input method changes, select
+  `kwin/fcitx` or `kwin/ibus` on the private Wayland session. See the
   [test prerequisites](README.md#check-a-change) before running optional cases.
