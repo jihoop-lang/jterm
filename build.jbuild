@@ -2,7 +2,7 @@
 // dependency for the fonts and the compiled code, even without siblings.
 build {
     exec "mkdir" "-p" "out/bin"
-    exec "${jihoop}" "build" "-O3" "-o" "out/bin/jterm"
+    exec "${jihoop}" "build" "-O0" "-o" "out/bin/jterm"
     exec "sh" "-eu" "-c" `gui=$("$1" path gui)
         ln -sfnT "$gui/assets" out/assets` "assets" "${jihoop}"
     exec "ln" "-sfnT" "bin/jterm" "out/jterm"

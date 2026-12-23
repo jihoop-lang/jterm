@@ -11,16 +11,19 @@ boundaries and column widths used by the terminal and its applications.
 
 ## Install with jpm
 
-[jpm](https://github.com/jihoop-lang/jpm) builds jterm from source and
-installs the matching Nanum Gothic fonts. Use a current Jihoop compiler
-with `std.socket_stream` or the one in the jpm installer.
+[jpm](https://github.com/jihoop-lang/jpm) installs a matching GitHub release
+or asks jbuild to compile the selected commit. Both paths use
+[release.jbuild](release.jbuild) to ship Nanum Gothic from the locked gui
+revision. Installing jterm needs no jway checkout or display tests.
 
 ```sh
 jpm install jterm
 jterm
 ```
 
-Use `jpm update jterm` to rebuild from the latest commit.
+Use `jpm update jterm` to follow the latest commit. Choose `--binary` to
+require a release or `--source` to build locally. Source builds need a
+Jihoop compiler with `std.socket_stream`, included in the jpm installer.
 
 ## Build from source
 

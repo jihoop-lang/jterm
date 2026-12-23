@@ -11,16 +11,19 @@ Wayland와 X11 창, Vulkan 렌더링을 담당합니다. 글자 경계와 화면
 
 ## jpm으로 설치하기
 
-[jpm](https://github.com/jihoop-lang/jpm)은 소스에서 jterm을 빌드하고
-같은 버전의 gui에서 나눔고딕 글꼴도 함께 설치합니다. `std.socket_stream`이
-있는 최신 Jihoop 컴파일러나 jpm 설치 파일에 포함된 컴파일러를 사용하세요.
+[jpm](https://github.com/jihoop-lang/jpm)은 일치하는 GitHub 릴리스를 받거나
+jbuild에 선택한 커밋의 빌드를 요청합니다. 두 방식 모두
+[release.jbuild](release.jbuild)에 따라 고정된 gui 커밋의 나눔고딕 글꼴을
+포함합니다. jterm 설치에는 jway 저장소나 화면 테스트가 필요 없습니다.
 
 ```sh
 jpm install jterm
 jterm
 ```
 
-`jpm update jterm`으로 최신 커밋을 받아 다시 빌드할 수 있습니다.
+`jpm update jterm`으로 최신 커밋을 따라갑니다. 릴리스만 받으려면 `--binary`를,
+직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에는 `std.socket_stream`이
+있는 Jihoop 컴파일러가 필요합니다. jpm 설치 파일에도 포함돼 있습니다.
 
 ## 소스에서 빌드하기
 
