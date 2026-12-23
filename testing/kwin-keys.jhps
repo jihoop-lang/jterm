@@ -1,5 +1,6 @@
 // Send events exclusively to the fixture's verified virtual KWin.
 import "@core/lib/libjihoop/socket.jhp" { peer_pid }
+import "@std/io.jhps" { read_exact }
 let pid = int(args[0])
 let mode = args[1]
 let socket = unix_connect(env("JBUILD_TMP") + "/run/jterm")
@@ -17,15 +18,6 @@ fn wire_string(s) {
 fn request(id, op, body) {
     socket_send(socket, word(id) + word(((8 + len(body)) << 16) | op) + body)
 }
-fn read_exact(n) {
-    var data = b""
-    while len(data) < n {
-        let piece = read_fd(socket, n - len(data), 2000)
-        assert(piece != null && piece != b"", "incomplete Wayland event")
-        data += piece
-    }
-    data
-}
 
 // Resolve the global on this connection. Wait for wl_display.sync before
 // binding it, so a delayed or unrelated announcement cannot select a peer.
@@ -35,10 +27,10 @@ let interface = wire_string("org_kde_kwin_fake_input")
 var global = null
 var text_input = false
 while true {
-    let header = read_exact(8)
+    let header = read_exact(socket, 8, 2000)
     let id = uint(header[:4])
     let op = uint(header[4:6])
-    let body = read_exact(uint(header[6:]) - 8)
+    let body = read_exact(socket, uint(header[6:]) - 8, 2000)
     if id == 3 && op == 0 { break }
     assert(id != 1 || op != 0, "KWin rejected registry request")
     if id == 2 && op == 0 {
