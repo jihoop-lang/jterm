@@ -2,11 +2,15 @@
 
 [한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
 
-A Linux terminal emulator and [embeddable terminal](mod.jhp) written in
-Jihoop. The standalone window runs one shell or program on its own
-pseudo-terminal (PTY). The
-`gui` library handles Wayland, X11 and Vulkan. `tui` supplies the character
-boundaries and column widths used by the terminal and its applications.
+A Linux terminal emulator written in Jihoop. The standalone window runs
+one shell or program on its own pseudo-terminal (PTY). The `gui` library
+handles Wayland, X11 and Vulkan. `tui` supplies character boundaries and
+column widths.
+
+**New in 0.2.0** · [Embed a terminal](#embed-a-terminal) in your own gui
+window. Each session has a separate PTY and scrollback. Programs no longer
+inherit the PTY master of another session. After a program exits, the host
+can keep its output visible and show its exit status.
 
 ![jsh in jterm with Fcitx 5 composing the last Korean syllable](examples/jterm.png)
 
@@ -23,8 +27,8 @@ jterm
 ```
 
 Use `jpm update jterm` to follow the latest commit. Choose `--binary` to
-require a release or `--source` to build locally. Source builds need a
-Jihoop compiler with `std.socket_stream`, included in the jpm installer.
+require a release or `--source` to build locally. Source builds need
+`std.socket_stream`, available in Jihoop 0.14.1 and the jpm installer.
 
 ## Build from source
 
