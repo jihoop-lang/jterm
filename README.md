@@ -2,8 +2,9 @@
 
 [한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
 
-A single-window Linux terminal emulator written in Jihoop. Each window
-runs one shell or program on its own pseudo-terminal (PTY). The
+A Linux terminal emulator and [embeddable terminal](mod.jhp) written in
+Jihoop. The standalone window runs one shell or program on its own
+pseudo-terminal (PTY). The
 `gui` library handles Wayland, X11 and Vulkan. `tui` supplies the character
 boundaries and column widths used by the terminal and its applications.
 
@@ -67,7 +68,8 @@ line returns 2. An unavailable executable returns 126 or 127.
 
 The runtime needs x86-64 or AArch64 Linux, glibc 2.34 or later,
 `libxkbcommon.so.0`, a local Wayland or X11 session and a Vulkan 1.1
-driver. Mesa lavapipe works for software rendering. Automatic display
+driver. PTY creation uses `/dev/ptmx` and the Linux `TIOCGPTPEER` ioctl.
+Mesa lavapipe works for software rendering. Automatic display
 selection tries Wayland first. Set `JIHOOP_GUI_BACKEND` to `wayland`
 or `x11` to choose one. `JIHOOP_GUI_SHM=1` uses Wayland shared memory.
 
@@ -122,7 +124,31 @@ The main screen and its history share 1,024 rows. A cell holds up to
 32 bytes for a character cluster. Emoji coverage depends on available
 outline fonts. Joined emoji can show only the first component.
 Control strings for images, title changes and remote clipboard writes
-are ignored. Tabs and split panes are outside this first version.
+are ignored.
+
+## Embed a terminal
+
+Use `import jterm` in a gui application. The host owns the window, frame,
+layout and focus. Give each session a zeroed `jterm.Terminal` and its own
+arena. The PTY, scrollback, selection and pending input are independent.
+The [standalone loop](src/main.jhp) and [offscreen example](tests/embedded.jhp)
+show the calls in context.
+
+1. Call `jterm.open(t, window, arena, area, font, argv, entries)` on the
+   window thread. Pass a gui rectangle, a shared `CellFont` or just its
+   pixel size, and a null-terminated argument vector. A return value of
+   zero means the program started. `jterm.shell(entries)` selects the default.
+2. Forward input and focus with `jterm.event(t, event)` in window
+   coordinates. Call `jterm.resize(t, area)` when the rectangle changes.
+   The grid dimensions are `t.grid.cols` and `t.grid.rows`.
+3. Reserve two `PollFd` entries per live session. Use the timeout returned
+   by `jterm.watch(t, fds, timeout)` with `gui.poll_with_fds`. Call
+   `jterm.pump(t)` on readiness or timeout, even for hidden sessions.
+4. When painting the frame, call `jterm.paint(t)` between the host's
+   clear and present calls. It clips to the supplied rectangle and clears
+   `t.dirty`. After `t.ended`, the exit code remains in `t.status` and the
+   last screen is still selectable. Call `jterm.close(t)` before releasing
+   the arena. Closing a live session hangs up the PTY and reaps the child.
 
 ## Check a change
 
@@ -133,7 +159,7 @@ sockets and `/dev/ptmx`. Offscreen rendering needs Vulkan.
 jbuild -C jterm test --groups
 jbuild -C jterm test --show grid/reflow
 jbuild -C jterm test grid/reflow keys/composition pty/command
-jbuild -C jterm test render/cells
+jbuild -C jterm test pty/isolation render/embedded render/cells
 ```
 
 The [test manifest](testing/jihoop.jihoop) uses workspace-only display helpers.

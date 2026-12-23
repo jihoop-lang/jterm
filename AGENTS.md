@@ -106,6 +106,9 @@ When refreshing them, keep this section with the project.
 - Keep jterm independent of the shell. Each session in `src/pty.jhp` owns
   one PTY. Pass the program and its arguments unchanged to the child and
   preserve its exit status.
+- Share the session loop through `mod.jhp`. Embedded terminals borrow the
+  host window and paint within their rectangle. Keep session descriptors
+  close-on-exec and service hidden PTYs without blocking the UI thread.
 - A PTY read can split a UTF-8 character or an escape sequence. Preserve
   decoder state across reads in `src/vt.jhp`. Keep screen state in
   `src/grid.jhp` and line wrapping on resize in `src/reflow.jhp`. Use
@@ -125,7 +128,9 @@ From the workspace root, run `jbuild -C jterm build` and inspect
 
 - Use `pty/command` for argument passing, `grid/unicode` for fragmented
   input, `grid/reflow` for wrapping and `keys/composition` for text input.
-- Use `render/cells` for offscreen drawing. Use `wayland/composition` for
+- Use `pty/isolation` for multiple sessions, `render/embedded` for host
+  coordinates and PTY exit, and `render/cells` for offscreen drawing.
+  Use `wayland/composition` for
   focus and preedit, `wayland/resize` for fullscreen restoration and
   `wayland/window` for a hardware DMA-BUF and SHM comparison on jway.
   The optional `kwin/window` and `kwin/resize` cases exercise a desktop

@@ -12,6 +12,7 @@ group pty "Linux terminal sessions" {
     matrix "-O0" "-O3"
     each { native "tests/pty.jhp" "${source}" "${variant}" expect }
     case command "Run an executable from PATH on a controlling terminal with the final size and literal arguments" "command"
+    case isolation "A second child inherits no master descriptor from the first session" "isolation"
     case hangup "Keep a child's exit status when it closes its tty just before exiting" "hangup"
     case failures "Distinguish missing and non-executable commands and cancel setup before exec" "failures"
 }

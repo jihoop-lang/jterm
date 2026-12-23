@@ -2,8 +2,9 @@
 
 [English](README.md) · [소스](src/main.jhp) · [테스트 계획](build.jbuild)
 
-Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 창 하나에 가상 터미널(PTY)
-하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가
+Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. [다른 프로그램의 창 안에
+터미널을 넣을 수도 있습니다](mod.jhp). 단독으로 실행하면 창 하나에 가상
+터미널(PTY) 하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가
 Wayland와 X11 창, Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
 칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
 
@@ -66,7 +67,8 @@ PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 
 ```
 
 실행에는 x86-64 또는 AArch64 Linux, glibc 2.34 이상, `libxkbcommon.so.0`,
-로컬 Wayland 또는 X11 세션과 Vulkan 1.1 드라이버가 필요합니다. 소프트웨어
+로컬 Wayland 또는 X11 세션과 Vulkan 1.1 드라이버가 필요합니다.
+PTY를 열 때 `/dev/ptmx`와 Linux의 `TIOCGPTPEER` ioctl을 사용합니다. 소프트웨어
 렌더링에는 Mesa lavapipe를 쓸 수 있습니다. 기본으로 Wayland를 먼저 시도합니다.
 `JIHOOP_GUI_BACKEND`를 `wayland` 또는 `x11`로 설정하면 직접 선택할 수 있습니다.
 `JIHOOP_GUI_SHM=1`을 주면 Wayland에서 공유 메모리를 씁니다.
@@ -119,8 +121,31 @@ X11에서는 gui가 `XMODIFIERS` 설정(`@im=fcitx` 또는 `@im=ibus`)에 따라
 이전 출력을 합쳐 1,024행을 보관합니다. 한 칸에는 글자 하나를 이루는 UTF-8
 데이터를 최대 32바이트까지 저장합니다. 이모지 표시는 설치된 윤곽선 글꼴에
 따라 달라지며 연결된 이모지는 첫 요소만 표시될 수 있습니다. 이미지 출력,
-창 제목 변경, 원격 클립보드 쓰기 제어 문자열은 무시합니다. 탭과 화면 분할은
-이번 버전의 범위에 포함되지 않습니다.
+창 제목 변경, 원격 클립보드 쓰기 제어 문자열은 무시합니다.
+
+## 다른 창에 터미널 넣기
+
+gui 앱에서 `import jterm`으로 불러옵니다. 창, 프레임, 배치와 포커스는 앱이
+관리합니다. 각 세션에 0으로 초기화한 `jterm.Terminal`과 별도의 아레나를
+할당하세요. PTY, 이전 출력, 선택 영역과 대기 중인 입력은 세션마다 독립적입니다.
+[단독 실행 루프](src/main.jhp)와 [화면 없이 그리는 예제](tests/embedded.jhp)에서
+실제 호출 순서를 볼 수 있습니다.
+
+1. 창을 관리하는 스레드에서 `jterm.open(t, window, arena, area, font, argv, entries)`을
+   호출합니다. gui 사각형, 공유할 `CellFont` 또는 픽셀 크기만 지정한 글꼴,
+   null로 끝나는 인자 배열을 전달합니다. 0을 반환하면 실행된 것입니다.
+   `jterm.shell(entries)`로 기본 셸을 선택할 수 있습니다.
+2. `jterm.event(t, event)`에 입력과 포커스 이벤트를 창 좌표 그대로 전달합니다.
+   영역이 바뀌면 `jterm.resize(t, area)`를 호출합니다. 열과 행 수는
+   `t.grid.cols`와 `t.grid.rows`에서 읽습니다.
+3. 실행 중인 세션마다 `PollFd` 두 개를 확보합니다. `jterm.watch(t, fds, timeout)`이
+   반환한 대기 시간을 `gui.poll_with_fds`에 적용합니다. 준비 신호가 오거나
+   시간이 지나면 숨겨진 세션도 `jterm.pump(t)`로 처리합니다.
+4. 앱이 프레임을 지운 뒤 화면에 표시하기 전에 `jterm.paint(t)`를 호출합니다.
+   지정한 영역에만 그리고 `t.dirty`를 해제합니다. `t.ended`가 참이 되면
+   `t.status`에 종료 코드가 남고 마지막 화면의 텍스트도 선택할 수 있습니다.
+   아레나를 해제하기 전에 `jterm.close(t)`를 호출하세요. 실행 중인 세션을
+   닫으면 PTY 연결을 끊고 자식 프로세스를 회수합니다.
 
 ## 변경 사항 확인하기
 
@@ -131,7 +156,7 @@ X11에서는 gui가 `XMODIFIERS` 설정(`@im=fcitx` 또는 `@im=ibus`)에 따라
 jbuild -C jterm test --groups
 jbuild -C jterm test --show grid/reflow
 jbuild -C jterm test grid/reflow keys/composition pty/command
-jbuild -C jterm test render/cells
+jbuild -C jterm test pty/isolation render/embedded render/cells
 ```
 
 [테스트용 매니페스트](testing/jihoop.jihoop)는 작업 공간의 화면 검사 도구를

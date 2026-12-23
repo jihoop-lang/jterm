@@ -42,6 +42,11 @@ fn main() { io.println("built") }
 
 group render "Offscreen Vulkan terminal pixels" optional {
     matrix "-O0" "-O3"
+    test embedded "Resize and drive a PTY inside a host frame and preserve its final cells on exit" {
+        needs build
+        env "JIHOOP_GUI_ASSETS" "${root}/out/assets"
+        exec "${jihoop}" "run" "--offline" "${variant}" "tests/embedded.jhp" timeout 10
+    }
     test cells "Draw a two-column syllable, cursor, solid borders and a composition at two scales" {
         unset "JTERM_FONT"
         needs build

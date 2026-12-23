@@ -16,6 +16,7 @@ pub struct Selection {
 }
 
 pub struct View {
+    area: ui.Rect
     regular: ui.CellFont, bold: ui.CellFont, italic: ui.CellFont, bold_italic: ui.CellFont
     cw: i64, ch: i64, focused: bool, selected: Selection, mouse_x: i64, mouse_y: i64
     pending: *mem.Buffer, caret: i64, anchor: i64, columns: i64
@@ -83,8 +84,8 @@ pub fn fonts(w: *ui.Window, v: *View, a: *mem.Arena, entries: **u8, px: i64) -> 
 }
 
 pub fn position(v: *View, g: *grid.Grid, x: i64, y: i64) {
-    v.mouse_x = grid.clamp((x - PAD_X) / v.cw, 0, g.cols - 1)
-    v.mouse_y = grid.clamp((y - PAD_Y) / v.ch, 0, g.rows - 1)
+    v.mouse_x = grid.clamp((x - v.area.x - PAD_X) / v.cw, 0, g.cols - 1)
+    v.mouse_y = grid.clamp((y - v.area.y - PAD_Y) / v.ch, 0, g.rows - 1)
 }
 
 pub fn start_selection(v: *View, g: *grid.Grid) {
@@ -151,7 +152,7 @@ pub fn copy_selection(v: *View, g: *grid.Grid, out: *mem.Buffer) -> bool {
 }
 
 fn bounds(v: *View, x: i64, y: i64, span: i64) -> ui.Rect {
-    ui.rect(PAD_X + x * v.cw, PAD_Y + y * v.ch, v.cw * span, v.ch)
+    ui.rect(v.area.x + PAD_X + x * v.cw, v.area.y + PAD_Y + y * v.ch, v.cw * span, v.ch)
 }
 
 fn font(v: *View, c: *grid.Cell) -> ui.CellFont {
@@ -236,8 +237,7 @@ fn draw_preedit(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     true
 }
 
-pub fn draw(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
-    if !ui.clear(w, grid.BG) { return false }
+fn cells(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     let p = &g.page
     let selection = ordered(v.selected)
     let composing = v.focused && p.offset == 0 && v.pending.len != 0
@@ -263,12 +263,25 @@ pub fn draw(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
         y += 1
     }
     if composing && !draw_preedit(w, v, g) { return false }
-    ui.text_cursor(w, bounds(v, p.x, p.y, 1))
+    if v.focused { ui.text_cursor(w, bounds(v, p.x, p.y, 1)) }
     if p.offset > 0 {
         let h = g.rows * v.ch
         let thumb = grid.clamp(h * g.rows / (g.rows + p.history), 12, h)
-        let top = PAD_Y + (h - thumb) * (p.history - p.offset) / p.history
-        if !ui.rounded(w, ui.rect(w.width - 7, top, 4, thumb), 2, 0x65748c) { return false }
+        let top = v.area.y + PAD_Y + (h - thumb) * (p.history - p.offset) / p.history
+        if !ui.rounded(w, ui.rect(v.area.x + v.area.width - 7, top, 4, thumb), 2, 0x65748c) { return false }
     }
-    ui.present(w)
+    true
+}
+
+// Leave frame ownership with the host. The same origin applies to
+// pointer hit testing, the grid, the scrollbar and the IME rectangle.
+pub fn paint(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
+    if !ui.clip(w, v.area) { return false }
+    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g)
+    ui.unclip(w) && ok
+}
+
+pub fn draw(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
+    v.area = ui.rect(0, 0, w.width, w.height)
+    ui.clear(w, grid.BG) && paint(w, v, g) && ui.present(w)
 }

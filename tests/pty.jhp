@@ -2,6 +2,7 @@ import "../src/pty.jhp" as pty
 import libjihoop.linux *
 import std.bytes { length, equal }
 import std.terminal
+import std.arena as mem
 
 fn received(fd: i64, expected: *u8) -> bool {
     var data = zeroed([1024]u8)
@@ -30,6 +31,24 @@ pub fn command() -> i64 {
     if !ok { return 2 }
     if result != 23 || p.pid != 0 { return 3 }
     0
+}
+
+pub fn isolation() -> i64 {
+    let a = mem.arena()
+    var vars: [2]*u8 = ["PATH=/bin", null]
+    var first = zeroed(pty.Session)
+    var second = zeroed(pty.Session)
+    var pending: [2]*u8 = ["true", null]
+    if !pty.start(&first, &pending[0], &vars[0], 80, 24) { return 1 }
+    // Use /proc after exec so a close-on-exec descriptor passes the test.
+    var args: [6]*u8 = ["sh", "-c", "test ! -e /proc/self/fd/$1", "probe", mem.int_string(a, first.fd), null]
+    let ok = pty.start(&second, &args[0], &vars[0], 80, 24) && pty.launch(&second) == 0 &&
+             received(second.fd, "")
+    let result = pty.finish(&second)
+    pty.finish(&first)
+    mem.release(a)
+    if !ok { return 2 }
+    if result == 0 { 0 } else { 3 }
 }
 
 pub fn hangup() -> i64 {

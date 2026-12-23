@@ -1,0 +1,342 @@
+// One embedded terminal borrows its host window and owns one PTY.
+// All event, I/O and paint calls run on the window thread.
+import gui as ui
+import "src/grid.jhp" as grid
+import "src/pty.jhp" as pty
+import "src/keys.jhp" as keys
+import "src/view.jhp" as view
+import std.arena as mem
+import std.bytes { copy_bytes }
+import std.env
+import std.io { put }
+import libjihoop.linux *
+
+const LIMIT = 2097152
+
+pub fn shell(entries: **u8) -> *u8 {
+    let name = env.get(entries, "SHELL")
+    if name == null || name[0] == 0 { "/bin/sh" } else { name }
+}
+
+pub struct Terminal {
+    window: *ui.Window, view: view.View, grid: grid.Grid, session: pty.Session
+    queue: *mem.Buffer, sent: i64, clipboard: *mem.Buffer
+    size: i64, scroll: i64, pressed: i64, dirty: bool
+    data: *u8, ended: bool, status: i64, final_reads: i64
+}
+
+pub fn resize(app: *Terminal, area: ui.Rect) -> bool {
+    app.view.area = area
+    let g = &app.grid
+    let v = &app.view
+    let cols = (area.width - view.PAD_X * 2) / v.cw
+    let rows = (area.height - view.PAD_Y * 2) / v.ch
+    app.dirty = true
+    if cols == g.cols && rows == g.rows { return true }
+    v.selected = zeroed(view.Selection)
+    grid.resize(g, cols, rows)
+    app.ended || pty.resize(app.session.fd, g.cols, g.rows)
+}
+
+fn scroll(app: *Terminal, lines: i64) {
+    let p = &app.grid.page
+    let next = grid.clamp(p.offset + lines, 0, p.history)
+    if p.offset != next {
+        p.offset = next
+        view.drag(&app.view, &app.grid)
+        app.dirty = true
+    }
+}
+
+pub fn paste_key(code: i64, mods: i64) -> bool {
+    (mods == (ui.CTRL | ui.SHIFT) && (code == 86 || code == 118)) || (mods == ui.SHIFT && code == ui.INSERT)
+}
+
+fn key(app: *Terminal, code: i64, mods: i64) -> bool {
+    let g = &app.grid
+    let v = &app.view
+    if mods == ui.SHIFT && (code == ui.PAGE_UP || code == ui.PAGE_DOWN) {
+        let n = if g.rows > 1 { g.rows - 1 } else { 1 }
+        scroll(app, if code == ui.PAGE_UP { n } else { -n })
+        return true
+    }
+    if mods == (ui.CTRL | ui.SHIFT) && (code == 67 || code == 99) {
+        if v.selected.active {
+            app.clipboard.len = 0
+            if !view.copy_selection(v, g, app.clipboard) {
+                put(2, "jterm: selection exceeds the clipboard limit\n")
+            } else if app.clipboard.len != 0 && !ui.copy_text(app.window, app.clipboard.data, app.clipboard.len) {
+                put(2, "jterm: clipboard unavailable\n")
+            }
+        }
+        return true
+    }
+    if paste_key(code, mods) {
+        if !app.ended { ui.request_paste(app.window) }
+        return true
+    }
+    if (mods & ui.CTRL) != 0 && (mods & (ui.ALT | ui.SUPER)) == 0 &&
+       (code == 43 || code == 61 || code == 45 || code == 48) {
+        let px = if code == 48 { app.size } else { v.regular.pixels + (if code == 45 { -1 } else { 1 }) }
+        view.set_size(v, grid.clamp(px, 9, 48))
+        return resize(app, v.area)
+    }
+    if app.ended { return true }
+    scroll(app, -g.page.offset)
+    if v.selected.active { app.dirty = true }
+    v.selected = zeroed(view.Selection)
+    keys.stroke(app.queue, code, mods, g.app_keys)
+    true
+}
+
+fn mouse(app: *Terminal, button: i64, release: bool) {
+    let v = &app.view
+    keys.mouse(app.queue, app.grid.sgr_mouse, button, v.mouse_x, v.mouse_y, release, ui.modifiers(app.window))
+}
+
+fn reporting(app: *Terminal) -> bool {
+    !app.ended && app.grid.mouse != 0 && (ui.modifiers(app.window) & ui.SHIFT) == 0
+}
+
+fn wheel(app: *Terminal, dy: i64) {
+    let g = &app.grid
+    app.scroll = grid.clamp(app.scroll + dy, -25600, 25600)
+    while app.scroll >= 2560 || app.scroll <= -2560 {
+        let up = app.scroll < 0
+        app.scroll += if up { 2560 } else { -2560 }
+        if reporting(app) { mouse(app, if up { 64 } else { 65 }, false) }
+        else if g.alternate { keys.stroke(app.queue, if up { ui.UP } else { ui.DOWN }, 0, g.app_keys) }
+        else { scroll(app, if up { 3 } else { -3 }) }
+    }
+}
+
+fn handle(app: *Terminal, e: ui.Event) -> bool {
+    let v = &app.view
+    let g = &app.grid
+    match e {
+        ui.Stroke(code, mods) => { return key(app, code, mods) }
+        ui.Commit(data, bytes) => {
+            if app.ended { return true }
+            scroll(app, -g.page.offset)
+            v.selected = zeroed(view.Selection)
+            view.preedit(v, null, 0, 0, 0)
+            keys.commit(app.queue, data, bytes)
+            app.dirty = true
+        }
+        ui.Preedit(data, bytes, start, end) => {
+            if app.ended { return true }
+            if bytes > 0 { scroll(app, -g.page.offset) }
+            view.preedit(v, data, bytes, start, end)
+            app.dirty = true
+        }
+        ui.Clipboard(data, bytes) => {
+            if !app.ended && bytes > 0 && app.queue.len + bytes + 12 <= LIMIT {
+                scroll(app, -g.page.offset)
+                v.selected = zeroed(view.Selection)
+                app.dirty = true
+                keys.paste(app.queue, data, bytes, g.bracketed)
+            }
+        }
+        ui.Focus(focused) => {
+            if !focused {
+                app.pressed = 0
+                v.selected.dragging = false
+                view.preedit(v, null, 0, 0, 0)
+            }
+            if g.focus && v.focused != focused { mem.append_string(app.queue, if focused { "\x1b[I" } else { "\x1b[O" }) }
+            v.focused = focused
+            app.dirty = true
+        }
+        ui.Scroll(_, dy) => { wheel(app, dy) }
+        ui.Click(x, y) => {
+            view.position(v, g, x, y)
+            if reporting(app) { app.pressed = 1; mouse(app, 0, false) }
+            else { view.start_selection(v, g); app.dirty = true }
+        }
+        ui.MouseButton(button, down, x, y) => {
+            view.position(v, g, x, y)
+            if down && reporting(app) {
+                app.pressed = button
+                mouse(app, button - 1, false)
+            } else if !down && app.pressed == button {
+                if g.mouse != 0 { mouse(app, button - 1, true) }
+                app.pressed = 0
+            }
+        }
+        ui.Motion(x, y) => {
+            let old_x = v.mouse_x
+            let old_y = v.mouse_y
+            view.position(v, g, x, y)
+            if reporting(app) && !v.selected.dragging && (old_x != v.mouse_x || old_y != v.mouse_y) &&
+               (g.mouse == 1003 || (g.mouse == 1002 && app.pressed != 0)) {
+                mouse(app, if app.pressed != 0 { 31 + app.pressed } else { 35 }, false)
+            } else if v.selected.dragging { view.drag(v, g); app.dirty = true }
+        }
+        ui.Release(x, y) => {
+            view.position(v, g, x, y)
+            if g.mouse != 0 && app.pressed == 1 { mouse(app, 0, true) }
+            else if v.selected.dragging {
+                view.drag(v, g)
+                v.selected.dragging = false
+                app.dirty = true
+            }
+            app.pressed = 0
+        }
+        _ => {}
+    }
+    true
+}
+
+// Limit the amount consumed per turn so sustained output cannot starve
+// keyboard or resize events. A short write stays queued for POLLOUT.
+fn drain(app: *Terminal) -> i64 {
+    let data = app.data
+    let g = &app.grid
+    let before = g.page.scrolls
+    let alt = g.alternate
+    var total = 0
+    var status = 1
+    while total < 16384 {
+        let n = os_read(app.session.fd, data, 16384 - total)
+        if n == -4 { continue }
+        if n == -11 { break }
+        if n == 0 || n == -5 { status = 0; break }
+        if n < 0 { status = -1; break }
+        grid.feed(g, data, n)
+        app.dirty = true
+        total += n
+    }
+    if g.reply.len > 0 {
+        if app.queue.len + g.reply.len <= LIMIT { mem.append(app.queue, g.reply.data, g.reply.len) }
+        g.reply.len = 0
+    }
+    let s = &app.view.selected
+    if alt != g.alternate { *s = zeroed(view.Selection) }
+    else if s.active || s.dragging {
+        s.start_y -= g.page.scrolls - before
+        s.end_y -= g.page.scrolls - before
+        if s.start_y < -g.page.history || s.end_y < -g.page.history { *s = zeroed(view.Selection) }
+    }
+    if total == 16384 { 2 } else { status }
+}
+
+fn flush(app: *Terminal) -> bool {
+    let b = app.queue
+    while app.sent < b.len {
+        let n = os_write(app.session.fd, b.data + app.sent, b.len - app.sent)
+        if n == -4 { continue }
+        if n == -11 {
+            // Reclaim consumed bytes even if the reader never catches up.
+            if app.sent >= 65536 {
+                b.len -= app.sent
+                copy_bytes(b.data, b.data + app.sent, b.len)
+                app.sent = 0
+            }
+            return true
+        }
+        if n <= 0 { return false }
+        app.sent += n
+    }
+    b.len = 0
+    app.sent = 0
+    true
+}
+
+// Supply the host's cell font to share faces between sessions. A font
+// with just a pixel size asks jterm to load its standalone font family.
+pub fn open(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
+            font: ui.CellFont, args: **u8, entries: **u8) -> i64 {
+    if app.window != null || w == null || a == null || args == null || args[0] == null ||
+       entries == null || font.pixels < 9 || font.pixels > 48 { return 1 }
+    let v = &app.view
+    if font.face == null {
+        if !view.fonts(w, v, a, entries, font.pixels) { return 1 }
+    } else {
+        v.regular = font
+        v.bold = font
+        v.italic = font
+        v.bold_italic = font
+        v.pending = mem.buffer(a)
+        view.set_size(v, font.pixels)
+        v.focused = true
+    }
+    app.size = font.pixels
+    app.queue = mem.buffer(a)
+    app.clipboard = mem.buffer(a)
+    app.data = mem.alloc(a, 16384)
+    v.area = area
+    let g = &app.grid
+    grid.init(g, a, (area.width - 2 * view.PAD_X) / v.cw, (area.height - 2 * view.PAD_Y) / v.ch)
+    if !pty.start(&app.session, args, entries, g.cols, g.rows) { return 1 }
+    let code = pty.launch(&app.session)
+    if code != 0 { pty.finish(&app.session); return code }
+    app.window = w
+    app.dirty = true
+    0
+}
+
+pub fn close(app: *Terminal) -> i64 {
+    if app.window == null { return 1 }
+    if !app.ended {
+        app.status = pty.finish(&app.session)
+        app.ended = true
+        app.dirty = true
+        app.grid.hidden = true
+        view.preedit(&app.view, null, 0, 0, 0)
+    }
+    app.status
+}
+
+pub fn paint(app: *Terminal) -> bool {
+    if !view.paint(app.window, &app.view, &app.grid) { return false }
+    app.dirty = false
+    true
+}
+
+pub fn event(app: *Terminal, e: ui.Event) -> bool {
+    let start = app.queue.len
+    let ok = handle(app, e)
+    if app.ended || app.queue.len > LIMIT { app.queue.len = start }
+    ok
+}
+
+// Reserve two watch slots per live terminal. Fall back to a periodic
+// wait4 check if pidfds are unavailable. A hangup can precede exit.
+pub fn watch(app: *Terminal, fds: *PollFd, timeout: i64) -> i64 {
+    let session = &app.session
+    let mask = if app.queue.len > app.sent { POLLIN | POLLOUT } else { POLLIN }
+    fds[0] = poll_fd(if app.ended { -1 } else { session.pidfd }, POLLIN)
+    fds[1] = poll_fd(if app.ended || session.deadline != 0 { -1 } else { session.fd }, mask)
+    if app.ended { return timeout }
+    var wait = timeout
+    if session.pidfd < 0 && (wait < 0 || wait > 100) { wait = 100 }
+    if session.deadline != 0 {
+        let left = session.deadline - os_millis()
+        if left <= 0 { return 0 }
+        if wait < 0 || wait > left { return left }
+    }
+    wait
+}
+
+// Call on readiness or timeout. Read final bytes even when the child
+// became waitable before the master was reported readable.
+pub fn pump(app: *Terminal) -> bool {
+    if app.ended { return true }
+    let done = pty.exited(&app.session)
+    let result = if app.session.deadline != 0 { 0 } else { drain(app) }
+    if result < 0 { close(app); return false }
+    if done {
+        // Drain the kernel buffers, but a background writer holding the
+        // slave open must not keep a reaped shell alive indefinitely.
+        app.final_reads += 1
+        if result != 2 || app.final_reads >= 4 { close(app) }
+        return true
+    }
+    if result == 0 {
+        pty.hangup(&app.session)
+        if os_millis() >= app.session.deadline { close(app) }
+        return true
+    }
+    if app.queue.len > 0 && !flush(app) { close(app); return false }
+    true
+}

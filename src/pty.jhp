@@ -1,4 +1,3 @@
-import std.ffi
 import std.arena as mem
 import std.env
 import std.bytes { has_prefix }
@@ -7,7 +6,9 @@ import libjihoop.numbers *
 import libjihoop.socket
 
 struct Size { rows: u16, cols: u16, width: u16, height: u16 }
-pub struct Session { fd: i64, pid: i64, gate: i64, pidfd: i64, reaped: bool, status: i64 }
+pub struct Session {
+    fd: i64, pid: i64, gate: i64, pidfd: i64, reaped: bool, status: i64, deadline: i64
+}
 
 fn size(cols: i64, rows: i64) -> Size {
     var s = zeroed(Size)
@@ -90,6 +91,12 @@ pub fn exited(p: *Session) -> bool {
     true
 }
 
+// A shell can close its descriptors before returning a status. Start the
+// grace period once, whether the host waits in its event loop or in finish.
+pub fn hangup(p: *Session) {
+    if p.deadline == 0 { p.deadline = os_millis() + 500 }
+}
+
 pub fn finish(p: *Session) -> i64 {
     if p.pid <= 0 { return 1 }
     if p.gate >= 0 { os_close(p.gate) }
@@ -99,9 +106,9 @@ pub fn finish(p: *Session) -> i64 {
     var tty = poll_fd(p.fd, 0)
     let hung_up = os_poll_fds(&tty, 1, 0) > 0 && (poll_events(tty) & POLLHUP) != 0
     if !hung_up { os_close(p.fd) }
-    let deadline = os_millis() + 500
+    hangup(p)
     while !exited(p) {
-        if os_millis() >= deadline {
+        if os_millis() >= p.deadline {
             syscall(LINUX_NR_KILL, p.pid, 9)
             var result = os_wait(p.pid, &p.status)
             while result == -4 { result = os_wait(p.pid, &p.status) }
@@ -119,49 +126,73 @@ pub fn finish(p: *Session) -> i64 {
     status >> 8
 }
 
-// Fork before Vulkan starts threads. The child waits for the first window
-// size. If setup fails, closing the gate cancels the command before exec.
+// Open both ends close-on-exec, even if another thread launches a child
+// during setup. Only the three duplicates in the new session survive exec.
+const TTY_FLAGS = 0x80000 | 0x100 | 2 // O_CLOEXEC | O_NOCTTY | O_RDWR
+const TIOCSPTLCK = 0x40045431
+const TIOCGPTPEER = 0x5441
+const TIOCSCTTY = 0x540e
+
+fn above_stdio(fd: i64) -> i64 {
+    if fd < 0 || fd > 2 { return fd }
+    let copy = os_duplicate(fd)
+    os_close(fd)
+    copy
+}
+
+// Use only native syscalls and fresh mappings in the child. An embedding
+// program may already have Vulkan, input method or worker threads.
+fn child(gate: i64, slave: i64, args: **u8, entries: **u8) {
+    var go = 0u8
+    var got = os_read(gate, &go, 1)
+    while got == -4 { got = os_read(gate, &go, 1) }
+    if got != 1 { os_exit(1) }
+    var code = 126
+    if syscall(LINUX_NR_SETSID) >= 0 && syscall(LINUX_NR_IOCTL, slave, TIOCSCTTY, 0) == 0 &&
+       os_dup(slave, 0) == 0 && os_dup(slave, 1) == 1 && os_dup(slave, 2) == 2 {
+        let a = mem.arena()
+        let err = execute(a, args, environment(a, entries))
+        if err == -2 || err == -20 { code = 127 }
+    }
+    var result = code as u8
+    socket.send(gate, &result, 1, -1)
+    os_exit(code)
+}
+
+// The child waits for the final window size. Closing the gate before
+// launch cancels the command without running any of its code.
 pub fn start(p: *Session, args: **u8, entries: **u8, cols: i64, rows: i64) -> bool {
     if p.pid > 0 || args == null || args[0] == null || entries == null ||
        cols < 1 || rows < 1 || cols > 65535 || rows > 65535 { return false }
-    let lib = ffi.open("libc.so.6")
-    if lib == null { return false }
-    var spawn: cfn(*i32, *u8, *u8, *Size) -> i32 = null
-    if !ffi.bind(lib, "forkpty", &spawn) { ffi.close(lib); return false }
+    let fd = syscall(LINUX_NR_OPENAT, -100, "/dev/ptmx", TTY_FLAGS)
+    if fd < 0 { return false }
+    var lock = 0
+    if syscall(LINUX_NR_IOCTL, fd, TIOCSPTLCK, &lock) < 0 || os_nonblocking(fd, true) != 0 {
+        os_close(fd)
+        return false
+    }
+    let slave = above_stdio(syscall(LINUX_NR_IOCTL, fd, TIOCGPTPEER, TTY_FLAGS))
+    if slave < 0 { os_close(fd); return false }
     var pair = zeroed([2]i32)
-    if socket.pair(&pair) != 0 { ffi.close(lib); return false }
-    var gate = pair[1] as i64
-    // forkpty replaces all three standard descriptors.
-    if gate <= 2 {
-        let copy = syscall(LINUX_NR_FCNTL, gate, 1030, 3)
-        os_close(gate)
-        if copy < 0 { os_close(pair[0] as i64); ffi.close(lib); return false }
-        gate = copy
+    if !resize(fd, cols, rows) || socket.pair(&pair) != 0 {
+        os_close(slave)
+        os_close(fd)
+        return false
     }
-    var s = size(cols, rows)
-    var fd: i32 = -1
-    let pid = spawn(&fd, null, null, &s)
+    let gate = above_stdio(pair[1] as i64)
+    let pid = if gate < 0 { -1 } else { os_fork() }
     if pid == 0 {
-        if pair[0] > 2 { os_close(pair[0] as i64) }
-        var go = 0u8
-        var got = os_read(gate, &go, 1)
-        while got == -4 { got = os_read(gate, &go, 1) }
-        if got != 1 { os_exit(1) }
-        let a = mem.arena()
-        let err = execute(a, args, environment(a, entries))
-        let code = if err == -2 || err == -20 { 127 } else { 126 }
-        var result = code as u8
-        socket.send(gate, &result, 1, -1)
-        os_exit(code)
+        os_close(pair[0] as i64)
+        os_close(fd)
+        child(gate, slave, args, entries)
     }
-    os_close(gate)
-    ffi.close(lib)
-    if pid < 0 { os_close(pair[0] as i64); return false }
-    p.pid = pid as i64
-    p.pidfd = syscall(LINUX_NR_PIDFD_OPEN, p.pid, 0)
-    p.fd = fd as i64
+    if gate >= 0 { os_close(gate) }
+    os_close(slave)
+    if pid < 0 { os_close(pair[0] as i64); os_close(fd); return false }
+    p.pid = pid
+    p.pidfd = syscall(LINUX_NR_PIDFD_OPEN, pid, 0)
+    p.fd = fd
     p.gate = pair[0] as i64
-    if os_nonblocking(p.fd, true) != 0 { finish(p); return false }
     true
 }
 

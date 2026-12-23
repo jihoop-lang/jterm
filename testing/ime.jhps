@@ -2,53 +2,19 @@
 // Xwayland output. Only dbus-run-session supplies the session bus.
 import "@jway/automation.jhps" as way
 import "@displays/xwayland.jhps" as x11
-import "@std/testing.jhps" { run_checked }
+import "input_method.jhps" as ime
 import "terminal.jhps" as term
 
 let mode = args[0]
 let fixtures = env("JBUILD_ROOT") + "/testing"
-assert(mode in ["fcitx", "ibus", "restart"])
-
-fn start_fcitx(x) {
-    let app = x11.launch(x, ["fcitx5", "-D", "-k", "--disable=wayland,waylandim,ibusfrontend,notifications,classicui,tray"])
-    term.wait_for("Fcitx 5 on the private bus", fn() {
-        run(["fcitx5-remote", "--check", "-n"], {"env":x.env, "timeout_ms":2000}).status == 0
-    })
-    app
-}
 
 x11.session(fn(x) {
-    let vars = x.env
-    vars.DBUS_SESSION_BUS_ADDRESS = env("DBUS_SESSION_BUS_ADDRESS")
-    vars.XDG_RUNTIME_DIR = env("XDG_RUNTIME_DIR")
-    assert(vars.XDG_RUNTIME_DIR == cwd() + "/run" && vars.DBUS_SESSION_BUS_ADDRESS != null)
-    let options = {"env":vars, "timeout_ms":3000}
-    var daemon = null
-    if mode == "ibus" {
-        vars.XMODIFIERS = "@im=ibus"
-        vars.IBUS_ADDRESS = "unix:path=" + vars.XDG_RUNTIME_DIR + "/ibus"
-        daemon = x11.launch(x, ["ibus-daemon", "--panel=disable", "-o", "4000",
-            "--emoji-extension=disable", "--address=" + vars.IBUS_ADDRESS])
-        term.wait_for("IBus socket", fn() { exists(vars.XDG_RUNTIME_DIR + "/ibus") })
-    } else {
-        // The restart case discovers the XIM server without module variables.
-        if mode == "fcitx" { vars.XMODIFIERS = "@im=fcitx" }
-        if !exists(vars.XDG_CONFIG_HOME) { mkdir(vars.XDG_CONFIG_HOME) }
-        let dir = vars.XDG_CONFIG_HOME + "/fcitx5"
-        mkdir(dir)
-        for name in ["profile", "config"] {
-            write_bytes(dir + "/" + name, read_bytes(fixtures + "/fcitx/" + name))
-        }
-        daemon = start_fcitx(x)
-    }
+    let daemon = ime.start(x, mode, fixtures)
     let app = x11.launch(x, [env("JTERM_BIN"), "-e", "sh", fixtures + "/read-input"])
     let w = x11.window(x, "jterm")
     let seat = x.surface
-    let trigger = if mode == "ibus" { "Shift+Space" } else { "Ctrl+j" }
     term.wait_file("ready")
-    if mode == "ibus" { run_checked(["ibus", "engine", "hangul"], options) }
-    // Input contexts attach asynchronously after focus.
-    sleep_ms(300)
+    let trigger = ime.activate(x, mode)
     if mode == "restart" {
         let initial = x11.wait_pixels(w, fn(img) { img[0:4] == b"\x1e\x15\x10\xff" })
         way.key(seat, trigger)
@@ -59,7 +25,7 @@ x11.session(fn(x) {
         x11.wait_pixels(w, fn(img) { img == initial })
         term.line(seat, "gksrmf")
         term.wait_file("result", "gksrmf\n")
-        start_fcitx(x)
+        ime.start_fcitx(x)
         sleep_ms(400)
         way.key(seat, trigger)
         term.line(seat, "gksrmf")
