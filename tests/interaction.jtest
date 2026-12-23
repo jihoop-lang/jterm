@@ -58,13 +58,16 @@ group wayland "Native Wayland sessions with jway" optional {
     }
 }
 
-group ime "Desktop input methods in private X11 and D-Bus sessions" optional {
+group ime "Desktop input methods on private Xwayland and D-Bus sessions" optional {
     before {
-        use desktop
-        env "JIHOOP_GUI_BACKEND" "x11"
+        use headless
+        env "XDG_SESSION_TYPE" "x11"
+        env "XDG_STATE_HOME" "${tmp}/state"
+        unset "XDG_CURRENT_DESKTOP"
+        unset "KDE_FULL_SESSION"
     }
     each {
-        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "dbus-run-session" "--" "sh" "${root}/tests/ime" "${source}" timeout 20
+        exec "dbus-run-session" "--" "${script}" "run" "--offline" "${root}/testing/ime.jhps" "--" "${source}" timeout 25
         exec "cat" "result" expect
     }
     case fcitx "Use Fcitx 5's custom Ctrl+J, edit preedit text and commit it before Return" "fcitx" stdout "한글\ngksrmf\n"

@@ -1,0 +1,6 @@
+# Keep the slave in noncanonical mode to observe which bytes have reached
+# the PTY before the second syllable commits.
+set -eu
+stty -echo -icanon
+echo ready >ready
+exec dd bs=1 count=14 status=none of=result

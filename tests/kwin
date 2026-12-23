@@ -27,8 +27,7 @@ done
 test "$owner" = "$daemon"
 
 if [ "$mode" = fcitx ] || [ "$mode" = ibus ]; then
-    read_input
-    "$JTERM_BIN" -e sh -c "$stty_reader" >app.log 2>&1 &
+    "$JTERM_BIN" -e sh "$JBUILD_ROOT/testing/read-input" >app.log 2>&1 &
     app=$!
     wait_file ready
     if [ "$mode" = fcitx ]; then

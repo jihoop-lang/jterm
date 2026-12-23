@@ -131,9 +131,10 @@ directions between two live jterm clients. `headless/mouse` uses a Script
 program in raw terminal mode to check the exact bytes delivered to the PTY.
 
 The following cases use temporary homes and private D-Bus sessions.
-The `ime` group uses Xvfb with Fcitx 5 or IBus, its client library and
-its Hangul engine. The restart case also uses xwd and ImageMagick to
-check that an interrupted composition disappears. The `kwin` group uses
+The `ime` group starts Xwayland inside jway with Fcitx 5 or IBus, its
+client library and its Hangul engine. The restart case compares the
+actual frames before, during and after an interrupted composition.
+The `kwin` group uses
 a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script checks the
 socket peer PID and the virtual session before sending input. The input
 cases use Fcitx 5 or the IBus Wayland panel and the
