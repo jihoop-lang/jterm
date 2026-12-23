@@ -1,0 +1,40 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+pub fn open(d, name, size=17, dma=false) {
+    let vars = env()
+    vars.JIHOOP_GUI_SHM = if dma { "0" } else { "1" }
+    let w = term.open(d, ["sh", env("JBUILD_ROOT") + "/testing/output-grid", name],
+                      ["--font-size", str(size)], vars)
+    w.grid = name
+    w.dma = dma
+    w.cell_width = if size == 17 { 10 } else { 5 }
+    w.cell_height = if size == 17 { 23 } else { 12 }
+    w.sizes = ""
+    w
+}
+
+// The grid program writes a plus sign in the last cell of every row.
+// A configure or an observed WINCH can precede the frame with those glyphs.
+pub fn capture(w, width, height, cols, rows, fullscreen=false) {
+    let frame = way.info(w, width=width, height=height)
+    assert(frame.dma == w.dma && frame.fullscreen == fullscreen)
+    w.sizes += "{rows} {cols}\n"
+    term.wait_file(w.grid + ".sizes", w.sizes)
+    let x = 14 + (cols - 1) * w.cell_width
+    let y = 12 + (rows - 1) * w.cell_height
+    way.wait_pixels(w, fn(img) {
+        if len(img) != width * height * 4 { return false }
+        let background = img[:4] * w.cell_width
+        for row in range(y, y+w.cell_height) {
+            let start = (row * width + x) * 4
+            if img[start:start+w.cell_width*4] != background { return true }
+        }
+        false
+    })
+}
+
+pub fn finish(w) {
+    write_text(w.grid + ".exit", "")
+    assert(way.wait(w.app) == 0)
+}

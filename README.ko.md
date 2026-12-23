@@ -128,6 +128,18 @@ jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
 양방향으로 복사합니다. `headless/mouse`는 터미널을 raw 모드로 전환한 Script
 프로그램으로 PTY에 도착한 바이트를 대조합니다.
 
+`wayland/composition`은 포커스를 잃으면 조합이 취소되는지, 글자를
+확정할 때마다 어떤 바이트가 PTY에 도착하는지 검사합니다. `wayland/resize`는
+전체 화면 전환 전후 773×491 크기의 전체 격자와 네 단계의 PTY 크기를
+비교합니다. `wayland/window`는 글꼴 크기 17 px과 9 px에서 jway의 EGL
+경로와 공유 메모리 경로를 비교합니다. 이 중 마지막 검사에만 EGL, GLES 2,
+선형 DMA-BUF를 지원하는 GPU가 필요합니다.
+
+```sh
+jbuild -C jterm test wayland/input wayland/composition wayland/resize
+jbuild -C jterm test wayland/window
+```
+
 다음 검사에는 임시 홈 디렉터리와 별도의 D-Bus 세션을 씁니다. `ime` 검사는
 jway에 Xwayland를 띄우고 Fcitx 5 또는 IBus와 해당 클라이언트 라이브러리,
 한글 엔진을 씁니다. 재시작 검사는 조합 전과 조합 중, 입력기 종료 후의

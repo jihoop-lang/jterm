@@ -56,6 +56,22 @@ group wayland "Native Wayland sessions with jway" optional {
         exec "cat" "typed" stdout "gksrmf\n"
         exec "cat" "pasted" stdout "붙여넣기\n"
     }
+    test composition "Cancel preedit on focus loss and deliver only committed syllables to the PTY" {
+        exec "${script}" "run" "--offline" "${root}/testing/composition.jhps" timeout 20
+        exec "cat" "partial" stdout "한"
+        exec "cat" "result" stdout "한글\ngksrmf\n"
+    }
+    test resize "Restore the rendered grid and PTY dimensions after fullscreen on a private output" {
+        exec "${script}" "run" "--offline" "${root}/testing/resize.jhps" timeout 20
+        exec "cat" "session.sizes" stdout "28 96\n20 74\n40 125\n20 74\n"
+        exec "cmp" "small.bgra" "restored.bgra"
+    }
+    test window "Compare DMA-BUF and shared-memory pixels of both terminal font sizes" {
+        needs egl
+        exec "${script}" "run" "--offline" "${root}/testing/window.jhps" timeout 30
+        exec "cmp" "dma-17.bgra" "shared-17.bgra"
+        exec "cmp" "dma-9.bgra" "shared-9.bgra"
+    }
 }
 
 group ime "Desktop input methods on private Xwayland and D-Bus sessions" optional {

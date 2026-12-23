@@ -1,0 +1,13 @@
+import "@jway/automation.jhps" as way
+import "grid.jhps" as grid
+
+way.session(fn(d) {
+    for size, width, height in [[17, 988, 668], [9, 508, 360]] {
+        for mode in ["dma", "shared"] {
+            let name = "{mode}-{size}"
+            let w = grid.open(d, name, size, dma=mode == "dma")
+            write_bytes(name + ".bgra", grid.capture(w, width, height, 96, 28))
+            grid.finish(w)
+        }
+    }
+}, dma=true)

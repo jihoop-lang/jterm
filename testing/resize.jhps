@@ -1,0 +1,14 @@
+import "@jway/automation.jhps" as way
+import "grid.jhps" as grid
+
+way.session(fn(d) {
+    let w = grid.open(d, "session")
+    grid.capture(w, 988, 668, 96, 28)
+    way.resize(w, 773, 491)
+    write_bytes("small.bgra", grid.capture(w, 773, 491, 74, 20))
+    way.fullscreen(w, true)
+    grid.capture(w, 1280, 960, 125, 40, fullscreen=true)
+    way.fullscreen(w, false)
+    write_bytes("restored.bgra", grid.capture(w, 773, 491, 74, 20))
+    grid.finish(w)
+})

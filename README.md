@@ -130,6 +130,18 @@ clipboard transfer with the compositor. `headless/clipboard` copies in both
 directions between two live jterm clients. `headless/mouse` uses a Script
 program in raw terminal mode to check the exact bytes delivered to the PTY.
 
+Use `wayland/composition` to check preedit cancellation on focus loss and
+the PTY bytes after each commit. `wayland/resize` compares the whole 773×491
+grid before and after fullscreen and checks all four PTY sizes.
+`wayland/window` compares the 17 px and 9 px grids through jway's EGL and
+shared-memory paths. Only this last comparison needs EGL, GLES 2 and a GPU
+with linear DMA-BUF support.
+
+```sh
+jbuild -C jterm test wayland/input wayland/composition wayland/resize
+jbuild -C jterm test wayland/window
+```
+
 The following cases use temporary homes and private D-Bus sessions.
 The `ime` group starts Xwayland inside jway with Fcitx 5 or IBus, its
 client library and its Hangul engine. The restart case compares the

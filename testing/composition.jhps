@@ -1,0 +1,31 @@
+import "@jway/automation.jhps" as way
+import "terminal.jhps" as term
+
+way.session(fn(d) {
+    let w = term.open(d, ["sh", env("JBUILD_ROOT") + "/testing/read-input"])
+    term.wait_file("ready")
+    term.wait_for("empty PTY capture", fn() { exists("result") })
+    // The first cell is a filled caret once the keyboard has entered.
+    let caret = (13 * way.info(w).width + 15) * 4
+    let empty = way.wait_pixels(w, fn(img) { img[caret:caret+4] == b"\xc7\xe3\x8c\xff" })
+    assert(try { way.text(w, preedit="한", first=1, last=1); false } catch e { "rejected" in e.message })
+    way.text(w, preedit="한", first=3, last=3)
+    way.wait_pixels(w, fn(img) { img != empty })
+    assert(file_size("result") == 0)
+    way.blur(w)
+    assert(try { way.text(w, commit="잃음"); false } catch e { "focus" in e.message })
+    way.focus(w)
+    way.wait_pixels(w, fn(img) { img == empty })
+    assert(file_size("result") == 0)
+
+    way.text(w, commit="한", preedit="금", first=0, last=3)
+    term.wait_file("result", "한")
+    way.text(w, preedit="글", first=3, last=3)
+    way.sync(w)
+    write_bytes("partial", read_bytes("result"))
+    way.text(w, commit="글")
+    way.key(w, "Return")
+    term.wait_file("result", "한글\n")
+    term.line(w, "gksrmf")
+    assert(way.wait(w.app) == 0)
+})

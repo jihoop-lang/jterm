@@ -125,10 +125,11 @@ From the workspace root, run `jbuild -C jterm build` and inspect
 
 - Use `pty/command` for argument passing, `grid/unicode` for fragmented
   input, `grid/reflow` for wrapping and `keys/composition` for text input.
-- Use `render/cells` for offscreen drawing. For window sizing, `kwin/window`
-  compares small and default windows across presentation modes. `kwin/resize`
-  checks pixels and PTY dimensions after restoring an odd-width window
-  from fullscreen.
+- Use `render/cells` for offscreen drawing. Use `wayland/composition` for
+  focus and preedit, `wayland/resize` for fullscreen restoration and
+  `wayland/window` for a hardware DMA-BUF and SHM comparison on jway.
+  The optional `kwin/window` and `kwin/resize` cases exercise a desktop
+  compositor with the same grid.
 - Send automated input only to private displays. Use the `headless` and `wayland`
   groups for interaction. For input method changes, select `ime/fcitx` or
   `ime/ibus` on X11 and `kwin/fcitx` or `kwin/ibus` on Wayland. See the
