@@ -1,0 +1,158 @@
+import "../src/grid.jhp" *
+import std.arena as mem
+import std.bytes { length, equal, equal_bytes }
+
+fn send(g: *Grid, s: *u8) {
+    var i = 0
+    while s[i] != 0 { feed(g, s + i, 1); i += 1 }
+}
+
+fn has(g: *Grid, x: i64, y: i64, s: *u8) -> bool {
+    let c = at(g, x, y)
+    c.bytes as i64 == length(s) && equal_bytes(&c.text[0], s, length(s))
+}
+
+pub fn unicode() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 9, 3)
+    send(&g, "A한글é👩‍💻!")
+    if g.page.x != 8 || !g.page.wrap || !has(&g, 0, 0, "A") || !has(&g, 1, 0, "한") ||
+       !has(&g, 3, 0, "글") || !has(&g, 5, 0, "é") || !has(&g, 6, 0, "👩‍💻") { return 1 }
+    if at(&g, 2, 0).width != 0 || at(&g, 3, 0).width != 2 { return 2 }
+    send(&g, "글\x1b[1;3H#")
+    if !wrapped(&g, 0) || !has(&g, 0, 1, "글") || !has(&g, 1, 0, "") || !has(&g, 2, 0, "#") { return 3 }
+    send(&g, "\x1b[2;1H\x1b[X")
+    if at(&g, 1, 1).width != 1 || !has(&g, 0, 1, "") { return 4 }
+    0
+}
+
+pub fn color() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 10, 2)
+    send(&g, "\x1b[1;3;4;9;31;48;5;244mA\x1b[38;5;202;48;2;11;2;220mB\x1b[7mC\x1b[0mD")
+    let r = at(&g, 0, 0)
+    if !r[0].bold || !r[0].italic || !r[0].underline || !r[0].strike || r[0].fg != 0xf67d87 || r[0].bg != 0x808080 { return 1 }
+    if r[1].fg != 0xff5f00 || r[1].bg != 0x0b02dc || r[2].bg != r[1].fg || r[2].fg != r[1].bg { return 2 }
+    if r[3].fg as i64 != FG || r[3].bg as i64 != BG || r[3].bold || r[3].italic || r[3].underline || r[3].strike { return 3 }
+    send(&g, "\x1b[4:3;38:2::18:34:56;48:5:23mE\x1b[4:0;38:2:8:9:10mF")
+    if !r[4].underline || r[4].italic || r[4].fg != 0x122238 || r[4].bg != 0x005f5f { return 4 }
+    if r[5].underline || r[5].fg != 0x08090a { return 5 }
+    0
+}
+
+pub fn history() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 4, 3)
+    send(&g, "1234X\r\nY\r\nZ")
+    if g.page.history != 1 || !wrapped(&g, -1) || !has(&g, 0, -1, "1") || !has(&g, 0, 2, "Z") { return 1 }
+    resize(&g, 4, 2)
+    if g.page.history != 2 || g.page.y != 1 || !has(&g, 0, 1, "Z") { return 2 }
+    resize(&g, 4, 4)
+    if g.page.history != 0 || !has(&g, 0, 0, "1") || !has(&g, 0, 3, "Z") { return 3 }
+    send(&g, "\r\nX")
+    g.page.offset = 1
+    send(&g, "\r\nA")
+    if g.page.offset != 2 || !has(&g, 0, -2, "1") { return 4 }
+    var i = 0
+    while i < 1060 { send(&g, "\r\nB"); i += 1 }
+    if g.page.history != g.page.capacity - g.rows || g.page.offset != g.page.history { return 5 }
+    send(&g, "\x1b[3J")
+    if g.page.history != 0 || g.page.offset != 0 { return 6 }
+    0
+}
+
+pub fn alternate() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 6, 2)
+    send(&g, "old\r\nline\r\n\x1b[32m$ ")
+    send(&g, "\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[?2004h\x1b[2J")
+    if !g.alternate || !g.hidden || !g.bracketed || g.autowrap || g.page.history != 0 { return 1 }
+    send(&g, "\x1b[0mabcdefg\r\nx\r\ny")
+    if !has(&g, 0, 0, "x") || g.page.history != 0 { return 2 }
+    send(&g, "\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049lQ")
+    if g.alternate || g.hidden || g.bracketed || !g.autowrap || g.page.history != 1 { return 3 }
+    if !has(&g, 0, -1, "o") || !has(&g, 2, 1, "Q") || at(&g, 2, 1).fg != 0x84d6a5 { return 4 }
+    0
+}
+
+pub fn editing() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 7, 4)
+    send(&g, "A글BC\r\x1b[C\x1b[2@")
+    if !has(&g, 3, 0, "글") || !has(&g, 6, 0, "C") || at(&g, 4, 0).width != 0 { return 1 }
+    send(&g, "\x1b[3P")
+    if !has(&g, 1, 0, "") || !has(&g, 2, 0, "B") { return 2 }
+    send(&g, "\x1b[2;1H2\x1b[3;1H3\x1b[4;1H4\x1b[2;3r\x1b[3;1H\n")
+    if !has(&g, 0, 0, "A") || !has(&g, 0, 1, "3") || !has(&g, 0, 2, "") || !has(&g, 0, 3, "4") { return 3 }
+    send(&g, "\x1b[2;1H\x1bM\x1b(0lqk\x1b(B")
+    if !has(&g, 1, 1, "─") || !has(&g, 0, 2, "3") || g.page.history > 0 { return 4 }
+    0
+}
+
+pub fn control() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 80, 24)
+    send(&g, "\x1b]0;removed\x07\x1bPignored\x1b\\\xe1A\x1b[?1;1004;1006;1002h")
+    if !g.app_keys || !g.focus || !g.sgr_mouse || g.mouse != 1002 || !has(&g, 0, 0, "?") || !has(&g, 1, 0, "A") { return 1 }
+    send(&g, "\x1b[6n\x1b[18t\x1b[5n\x1b[c\x1b[>c")
+    if !equal(mem.as_c_string(g.reply), "\x1b[1;3R\x1b[8;24;80t\x1b[0n\x1b[?1;2c\x1b[>0;100;0c") { return 2 }
+    send(&g, "\x1b[999999999999;99999999999H\x1b[4 q")
+    if g.page.x != 79 || g.page.y != 23 || g.cursor != 4 { return 3 }
+    send(&g, "\x1bc")
+    if g.page.x != 0 || g.page.y != 0 || g.mouse != 0 || !has(&g, 1, 0, "") { return 4 }
+    0
+}
+
+pub fn streams() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 8, 4)
+    let actions = ["글", "!", "\x1b[3P", "\x1b[2@", "\x1b[3D", "\x1b[C", "\x1b[M", "\n", "\r", "한",
+                   "\x1b[?1049h", "\x1b[?1049l", "\x1b[?7l", "\x1b[?7h", "\x1b[2J", "\x1b[1;2r",
+                   "\x1b[20B", "\x1b[6G", "\x1b[?6h", "\x1b[?6l", "\x1b[0K", "\x1b[X", "\x1b[4h", "\x1b[4l"]
+    var seed = 123
+    var i = 0
+    while i < 4000 {
+        seed = (seed * 48271) % 2147483647
+        if i % 37 == 0 { resize(&g, (seed % 12) + 2, (seed % 7) + 1) }
+        send(&g, actions[seed % 24])
+        let p = &g.page
+        if p.x < 0 || p.x >= g.cols || p.y < 0 || p.y >= g.rows || p.history + g.rows > p.capacity { return 1 }
+        if g.alternate && p.history > 0 { return 2 }
+        var y = 0
+        while y < g.rows {
+            var x = 0
+            while x < g.cols {
+                let c = at(&g, x, y)
+                if c.width == 0 || c.width > 2 { return 3 }
+                if c.width == 2 && (x + 1 == g.cols || c[1].width != 0) { return 4 }
+                x += c.width as i64
+            }
+            y += 1
+        }
+        i += 1
+    }
+    0
+}
+
+pub fn reflow() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 8, 4)
+    send(&g, "123한56\r\nfoo")
+    resize(&g, 4, 4)
+    if !wrapped(&g, 0) || !has(&g, 3, 0, "") || !has(&g, 0, 1, "한") ||
+       !has(&g, 3, 1, "6") || !has(&g, 0, 2, "f") || g.page.y != 2 { return 1 }
+    resize(&g, 8, 4)
+    if wrapped(&g, 0) || !has(&g, 3, 0, "한") || !has(&g, 6, 0, "6") ||
+       !has(&g, 0, 1, "f") || g.page.x != 3 || g.page.y != 1 { return 2 }
+    send(&g, "bar12\x1b[?1049h")
+    resize(&g, 4, 4)
+    send(&g, "\x1b[?1049l!")
+    if !has(&g, 0, 3, "!") || !has(&g, 3, 2, "2") { return 3 }
+    resize(&g, 16, 4)
+    if !has(&g, 8, g.page.y, "!") || g.page.x != 9 { return 4 }
+    send(&g, "\x1bc\x1b[4;3H\x1b7\x1b[H")
+    resize(&g, 8, 4)
+    send(&g, "\x1b8S")
+    if !has(&g, 2, 3, "S") { return 5 }
+    0
+}

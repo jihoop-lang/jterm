@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+for panel in /usr/libexec/ibus-ui-gtk3 /usr/lib/ibus/ibus-ui-gtk3; do
+    if [ -x "$panel" ]; then
+        exec "$panel" --enable-wayland-im --exec-daemon --daemon-args "--panel disable --emoji-extension disable"
+    fi
+done
+echo "The IBus Wayland panel is required" >&2
+exit 1

@@ -1,0 +1,97 @@
+# Only run in the test plan's private D-Bus session and runtime directory.
+. "$JBUILD_ROOT/testing/input-method"
+test "$XDG_RUNTIME_DIR" = "$JBUILD_TMP/run"
+export XDG_SESSION_TYPE=wayland
+mode=$1
+set -- --virtual --socket jterm --width 1280 --height 960 --no-lockscreen --no-global-shortcuts --no-kactivities
+if [ "$mode" = fcitx ]; then
+    fcitx_config
+    set -- "$@" --inputmethod "$(command -v fcitx5)"
+elif [ "$mode" = ibus ]; then
+    export GDK_BACKEND=wayland
+    set -- "$@" --inputmethod "$JBUILD_ROOT/testing/ibus-wayland"
+fi
+kwin_wayland "$@" >ime.log 2>&1 &
+daemon=$!
+export WAYLAND_DISPLAY=jterm
+while [ ! -S "$XDG_RUNTIME_DIR/jterm" ]; do
+    kill -0 "$daemon"
+    sleep 0.04
+done
+wayland-info >interfaces
+qdbus=$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus)
+owner=$("$qdbus" org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.GetConnectionUnixProcessID org.kde.KWin)
+test "$owner" = "$daemon"
+
+if [ "$mode" = fcitx ] || [ "$mode" = ibus ]; then
+    grep -q 'zwp_text_input_manager_v3' interfaces
+    name=$(awk '/org_kde_kwin_fake_input/ {print $NF}' interfaces)
+    test -n "$name"
+    read_input
+    "$JTERM_BIN" -e sh -c "$stty_reader" >app.log 2>&1 &
+    app=$!
+    wait_file ready
+    if [ "$mode" = fcitx ]; then
+        until fcitx5-remote --check -n >/dev/null 2>&1; do kill -0 "$daemon"; sleep 0.04; done
+    else
+        until ibus list-engine 2>/dev/null | grep -q hangul; do kill -0 "$daemon"; sleep 0.08; done
+        # The CLI also tries setxkbmap, which requires an X display.
+        # Check the actual Wayland engine even if that step fails.
+        ibus engine hangul || test "$(ibus engine)" = hangul
+    fi
+    sleep 0.4
+    python3 "$JBUILD_ROOT/testing/kwin-keys.py" "$daemon" "$name" "$mode"
+    wait "$app"
+    app=
+    exit 0
+fi
+
+# Capture the client area after composition, including the final scanline.
+start_grid() {
+    JIHOOP_GUI_SHM=$3 "$JTERM_BIN" --font-size "$2" -e sh "$JBUILD_ROOT/testing/output-grid" "$1" >app.log 2>&1 &
+    app=$!
+    wait_file "$1.sizes"
+}
+
+capture() {
+    sleep 0.4
+    kill -0 "$daemon"
+    spectacle -b -n -a -e -S -o "$PWD/$1.png"
+    test "$(magick identify -format '%wx%h' "$1.png")" = "$2"
+    test "$(magick identify -format '%k' "$1.png")" -gt 28
+    magick "$1.png" -depth 8 "rgb:$1.rgb"
+}
+
+finish_grid() {
+    touch "$1.exit"
+    wait "$app"
+    app=
+}
+
+adjust() {
+    script=$("$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$PWD/$1.js" "$1")
+    test "$script" -ge 0
+    "$qdbus" org.kde.KWin /Scripting/Script"$script" org.kde.kwin.Script.run
+}
+
+if [ "$mode" = resize ]; then
+    start_grid session 17 0
+    capture initial 988x668
+    adjust small
+    capture small 773x491
+    adjust fullscreen
+    capture full 1280x960
+    adjust restore
+    capture restored 773x491
+    finish_grid session
+else
+    for size in 17 9; do
+        if [ "$size" = 17 ]; then dimensions=988x668; else dimensions=508x360; fi
+        start_grid "default-$size" "$size" 0
+        capture "default-$size" "$dimensions"
+        finish_grid "default-$size"
+        start_grid "shared-$size" "$size" 1
+        capture "shared-$size" "$dimensions"
+        finish_grid "shared-$size"
+    done
+fi

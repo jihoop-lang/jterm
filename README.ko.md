@@ -1,0 +1,146 @@
+# jterm
+
+[English](README.md) · [소스](src/main.jhp) · [테스트 계획](build.jbuild)
+
+Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 창 하나에 가상 터미널(PTY)
+하나를 연결해 셸이나 프로그램을 실행합니다. 같은 작업 공간의 `gui`가
+Wayland와 X11 창, Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
+칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
+
+![jterm에서 jsh를 열고 Fcitx 5로 마지막 글자를 조합 중인 화면](examples/jterm.png)
+
+## 작업 공간에서 실행하기
+
+`jterm`과 같은 디렉터리에 현재 작업 공간의 `jihoop`, `gui`, `tui`가 있어야 합니다.
+이 소스는 작업 공간의 컴파일러와 런타임에 추가한 UTF-8 인코딩, 논블로킹 파이프,
+파일 디스크립터 전달 기능을 사용합니다. 작업 공간 루트에서 jbuild를 실행하세요.
+필요하면 `./jbuild/bootstrap`을 실행한 뒤 `$PWD/jbuild/out`을 PATH에 추가합니다.
+로컬 의존성이 준비되면 오프라인으로 빌드할 수 있습니다.
+
+```sh
+jbuild -C jterm build
+./jterm/out/jterm
+```
+
+인자 없이 실행하면 `$SHELL`을 열고, 값이 비어 있으면 `/bin/sh`을 엽니다.
+로컬 jsh를 시험할 때는 아래처럼 빌드한 경로를 지정하면 됩니다.
+
+```sh
+jbuild -C jsh build
+./jterm/out/jterm -e ./jsh/out/jsh --private --no-config
+```
+
+PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 `--` 뒤에
+쓴 프로그램과 인자는 그대로 자식 프로세스에 전달합니다. 작업 디렉터리는
+유지됩니다. 파이프를 쓰려면 셸을 명시하세요. 세션이 끝나면 창이 닫히고
+자식의 종료 코드를 돌려줍니다. 잘못된 옵션은 2, 프로그램을 실행할 수 없는
+경우는 126, 찾을 수 없는 경우는 127을 반환합니다.
+
+```sh
+./jterm/out/jterm --font-size 20 -e bash
+./jterm/out/jterm -- sh -c 'ls -la | less'
+```
+
+실행에는 x86-64 또는 AArch64 Linux, glibc 2.34 이상, `libxkbcommon.so.0`,
+로컬 Wayland 또는 X11 세션과 Vulkan 1.1 드라이버가 필요합니다. 소프트웨어
+렌더링에는 Mesa lavapipe를 쓸 수 있습니다. 기본으로 Wayland를 먼저 시도합니다.
+`JIHOOP_GUI_BACKEND`를 `wayland` 또는 `x11`로 설정하면 직접 선택할 수 있습니다.
+`JIHOOP_GUI_SHM=1`을 주면 Wayland에서 공유 메모리를 씁니다.
+
+기본 글자 크기는 논리 픽셀 기준 17이고 9부터 48까지 조절할 수 있습니다.
+Hack, Adwaita Mono, Liberation Mono 순으로 글꼴을 찾고 한글이나 빠진 글자는
+gui에 포함된 나눔고딕으로 표시합니다. `JTERM_FONT`에 TrueType 파일 경로를
+지정하면 기본 글꼴을 바꿀 수 있습니다. 실행 파일을 다른 곳으로 옮겼다면
+`JIHOOP_GUI_ASSETS`에 `gui/assets`의 절대 경로를 지정하세요.
+
+## 입력과 단축키
+
+한영 전환은 Fcitx 5나 IBus에 설정한 단축키를 사용하세요. jterm은 조합 중인
+글자에 밑줄을 표시하고 확정된 글자만 프로그램에 보냅니다. 예를 들어 데스크톱
+입력기를 한글 두벌식으로 전환하고 `gksrmf`를 누르면 `한글`이 입력됩니다.
+입력기에서 Shift+Space를 사용하지 않으면 공백이 입력됩니다.
+
+Wayland에서는 데스크톱 설정에서 입력기를 선택하세요. jterm은
+`text-input-v3`로 커서 위치를 알리고 터미널 내용은 공유하지 않습니다.
+X11에서는 gui가 `XMODIFIERS` 설정(`@im=fcitx` 또는 `@im=ibus`)에 따라
+`libFcitx5GClient.so.2` 또는 `libibus-1.0.so.5`를 사용합니다.
+입력기를 연결할 수 없어도 일반 키는 키보드 배열에 맞게 동작합니다.
+
+| 동작 | 조작 |
+| --- | --- |
+| 텍스트 선택 | 왼쪽 버튼으로 드래그. 프로그램이 마우스를 쓰면 Shift를 누른 채 드래그 |
+| 선택 영역 복사 | Ctrl+Shift+C |
+| 붙여넣기 | Ctrl+Shift+V 또는 Shift+Insert |
+| 이전 출력 보기 | 마우스 휠 또는 Shift+PageUp, Shift+PageDown |
+| 글자 확대, 축소, 초기화 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 |
+| 실행 중인 명령 중단 | Ctrl+C |
+| 제목 표시줄이 없는 Wayland 창 이동 | 위쪽 여백 드래그 |
+
+클립보드는 한 번에 UTF-8 텍스트 262,016바이트까지 처리합니다. 붙여넣을 때
+제어 문자를 거르고 프로그램이 요청하면 붙여넣기 시작과 끝을 표시합니다.
+셸에 여러 줄을 붙여넣으면 명령이 실행될 수 있습니다.
+
+## 터미널 동작
+
+`TERM=xterm-256color`와 `COLORTERM=truecolor`를 설정합니다. 일반적인 VT
+커서 이동과 편집, ANSI 색과 RGB 색, 스크롤 영역, 대체 화면, 응용 프로그램용
+커서 키, 마우스와 포커스 이벤트를 지원합니다. `vim`, `tmux` 또는 작업 공간의
+`tui` 갤러리를 실행해 볼 수 있습니다. 창 크기가 바뀌면 기본 화면의 줄을 다시
+배치하고 새 행과 열 수를 PTY를 통해 프로그램에 알립니다.
+
+![74열 20행으로 표시한 tui 팔레트](examples/gallery.png)
+
+기본 크기는 96열 28행이고 최대 512열 256행까지 표시합니다. 기본 화면과
+이전 출력을 합쳐 1,024행을 보관합니다. 한 칸에는 글자 하나를 이루는 UTF-8
+데이터를 최대 32바이트까지 저장합니다. 이모지 표시는 설치된 윤곽선 글꼴에
+따라 달라지며 연결된 이모지는 첫 요소만 표시될 수 있습니다. 이미지 출력,
+창 제목 변경, 원격 클립보드 쓰기 제어 문자열은 무시합니다. 탭과 화면 분할은
+이번 버전의 범위에 포함되지 않습니다.
+
+## 변경 사항 확인하기
+
+작업 공간 루트에서 필요한 검사만 실행합니다. PTY 검사는 로컬 소켓과
+`/dev/ptmx`를 사용하고 화면 없이 그리기를 검사할 때는 Vulkan이 필요합니다.
+
+```sh
+jbuild -C jterm test --groups
+jbuild -C jterm test --show grid/reflow
+jbuild -C jterm test grid/reflow keys/composition pty/command
+jbuild -C jterm test render/cells
+```
+
+선택 검사인 `x11`은 별도의 Xvfb 서버에만 입력을 보냅니다. `xvfb-run`,
+xauth, xdotool, Bash, pgrep, Vim, tmux, Tk를 지원하는 Python을 사용합니다.
+상호작용을 검사하기 전에 로컬 프로그램을 빌드하세요.
+
+```sh
+jbuild -C jsh build
+jbuild -C tui build
+jbuild -C jpm build
+jbuild -C jterm test x11/shell x11/programs x11/clipboard
+jbuild -C jterm test x11/mouse x11/tmux x11/default x11/exit
+```
+
+`jbuild -C jterm test wayland/input`은 Xvfb 안에 Weston을 띄워 일반 키 입력과
+`wl-copy`, `wl-paste`를 이용한 한글 클립보드 전송을 검사합니다. Weston의 X11
+백엔드, Pixman 렌더러, 키오스크 셸이 필요합니다.
+
+다음 검사에는 임시 홈 디렉터리와 별도의 D-Bus 세션을 씁니다. `ime` 검사는
+Xvfb에서 Fcitx 5 또는 IBus와 해당 클라이언트 라이브러리, 한글 엔진을 씁니다.
+재시작 검사는 xwd와 ImageMagick으로 중단된 조합 표시가 지워지는지 확인합니다.
+`kwin` 검사는 KWin의 가상 Wayland 화면과 `wayland-info`, Qt 6의 `qdbus`를
+씁니다. 입력 검사에는 Python 3, Fcitx 5 또는 IBus Wayland 패널과
+해당 한글 엔진이 필요합니다.
+창 검사에는 Spectacle과 ImageMagick을 사용해 988×668과 508×360 크기에서
+기본 출력과 공유 메모리 출력을 비교합니다.
+크기 변경 검사는 가상 세션에서 773×491 창을 전체 화면으로 전환했다가
+복원한 뒤 화면과 PTY의 행·열 수가 같은지 비교합니다.
+
+```sh
+jbuild -C jterm test ime/fcitx ime/ibus ime/restart
+jbuild -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
+```
+
+`display/wayland`와 `display/x11`은 현재 데스크톱에 잠깐 창을 열고
+자동 입력은 보내지 않습니다. `compile/linux`는 지원하는 두 Linux
+아키텍처의 실행 파일을 교차 빌드합니다.

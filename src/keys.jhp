@@ -1,0 +1,125 @@
+import gui as ui
+import std.arena { Buffer, append, append_string, append_int, push }
+import std.utf8
+
+fn scalar(out: *Buffer, cp: i64) {
+    var data = zeroed([4]u8)
+    let n = utf8.encode(cp, &data)
+    append(out, &data[0], n)
+}
+
+// Only final IM text reaches the PTY. Keep clipboard framing and key
+// modifiers separate from committed Unicode, including multi-scalar text.
+pub fn commit(out: *Buffer, data: *u8, bytes: i64) {
+    var i = 0
+    while i < bytes {
+        let cp = utf8.decode(data + i, bytes - i)
+        if cp.width == 0 { return }
+        if cp.valid && cp.code >= 32 && (cp.code < 127 || cp.code >= 160) {
+            append(out, data + i, cp.width)
+        }
+        i += cp.width
+    }
+}
+
+fn modifier(mods: i64) -> i64 {
+    var v = 1
+    if (mods & ui.SHIFT) != 0 { v += 1 }
+    if (mods & ui.ALT) != 0 { v += 2 }
+    if (mods & ui.CTRL) != 0 { v += 4 }
+    v
+}
+
+fn navigation(out: *Buffer, code: i64, mods: i64, application: bool) {
+    var final = 0
+    var number = 0
+    if code == ui.UP { final = 65 }
+    if code == ui.DOWN { final = 66 }
+    if code == ui.RIGHT { final = 67 }
+    if code == ui.LEFT { final = 68 }
+    if code == ui.HOME { final = 72 }
+    if code == ui.END { final = 70 }
+    if code == ui.INSERT { number = 2 }
+    if code == ui.DELETE { number = 3 }
+    if code == ui.PAGE_UP { number = 5 }
+    if code == ui.PAGE_DOWN { number = 6 }
+    if code >= ui.F1 && code <= ui.F1 + 3 { final = 80 + code - ui.F1 }
+    if code >= ui.F1 + 4 && code <= ui.F12 {
+        let numbers = [15, 17, 18, 19, 20, 21, 23, 24]
+        number = numbers[code - ui.F1 - 4]
+    }
+    if final == 0 && number == 0 { return }
+    let m = modifier(mods)
+    if m == 1 && number == 0 && (application || code >= ui.F1) {
+        append_string(out, "\x1bO")
+    } else {
+        append_string(out, "\x1b[")
+        if number > 0 { append_int(out, number) }
+        if m != 1 {
+            if number == 0 { push(out, '1') }
+            push(out, ';')
+            append_int(out, m)
+        }
+    }
+    push(out, if number > 0 { 126 } else { final })
+}
+
+fn control(code: i64) -> i64 {
+    if code == 32 || code == 50 || code == 64 { return 0 }
+    if code >= 51 && code <= 55 { return code - 24 }
+    if code == 56 || code == 63 { return 127 }
+    if code == 47 || code == 45 { return 31 }
+    if (code >= 65 && code <= 95) || (code >= 97 && code <= 122) { return code & 31 }
+    code
+}
+
+pub fn stroke(out: *Buffer, code: i64, mods: i64, application: bool) {
+    if (mods & ui.SUPER) != 0 { return }
+    if code > 0x10ffff { navigation(out, code, mods, application); return }
+    if (mods & ui.ALT) != 0 { push(out, 27) }
+    if code == 9 && (mods & ui.SHIFT) != 0 { append_string(out, "\x1b[Z"); return }
+    if code == 8 { push(out, if (mods & ui.CTRL) != 0 { 8 } else { 127 }); return }
+    scalar(out, if (mods & ui.CTRL) != 0 { control(code) } else { code })
+}
+
+// Reject embedded control bytes, including an injected bracket terminator.
+// Send line breaks as Return and collapse CRLF to one keystroke.
+pub fn paste(out: *Buffer, data: *u8, bytes: i64, bracketed: bool) {
+    if bytes <= 0 { return }
+    if bracketed { append_string(out, "\x1b[200~") }
+    var i = 0
+    while i < bytes {
+        let v = data[i]
+        if v >= 128 {
+            let cp = utf8.decode(data + i, bytes - i)
+            if cp.valid && cp.code >= 160 { append(out, data + i, cp.width) }
+            i += cp.width
+            continue
+        } else if v == 10 {
+            if i == 0 || data[i - 1] != 13 { push(out, 13) }
+        } else if v == 13 || v == 9 || (v >= 32 && v != 127) { push(out, v) }
+        i += 1
+    }
+    if bracketed { append_string(out, "\x1b[201~") }
+}
+
+pub fn mouse(out: *Buffer, sgr: bool, button: i64, x: i64, y: i64, release: bool, mods: i64) {
+    var bits = 0
+    if (mods & ui.SHIFT) != 0 { bits += 4 }
+    if (mods & ui.ALT) != 0 { bits += 8 }
+    if (mods & ui.CTRL) != 0 { bits += 16 }
+    if sgr {
+        append_string(out, "\x1b[<")
+        append_int(out, button + bits)
+        push(out, ';')
+        append_int(out, x + 1)
+        push(out, ';')
+        append_int(out, y + 1)
+        push(out, if release { 109 } else { 77 })
+    } else if x < 223 && y < 223 {
+        append_string(out, "\x1b[M")
+        push(out, (if release { 3 } else { button }) + bits + 32)
+        push(out, x + 33)
+        push(out, y + 33)
+    }
+}

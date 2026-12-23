@@ -1,0 +1,122 @@
+group x11 "Keyboard and shell interaction on a private Xvfb server" optional {
+    before {
+        needs build
+        env "PATH" "${root}/../jbuild/out:${root}/../jihoop/out:${path}"
+        env "JIHOOP" "${jihoop}"
+        env "JIHOOP_GUI_BACKEND" "x11"
+        env "HOME" "${tmp}"
+        env "JTERM_BIN" "${bin}"
+        env "JSH_BIN" "${root}/../jsh/out/jsh"
+        env "TUI_BIN" "${root}/../tui/out/tui"
+        env "JPM_BIN" "${root}/../jpm/out/jpm"
+        cwd "${tmp}"
+    }
+    test shell "Pass unclaimed Shift+Space through to jsh, recall history, resize, interrupt and build" {
+        write "jihoop.jihoop" `package "demo" { entry "main.jhp" }`
+        write "main.jhp" `import std.io
+fn main() { io.println("built") }
+`
+        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/shell" timeout 35
+        exec "cat" "result" stdout "gksrmf!\ngksrmf!\n"
+        exec "cat" "dimensions" stdout "20 74\n"
+        exec "cat" "done" stdout "built\n"
+    }
+    test programs "Navigate the tui gallery, jpm and a Vim session before returning to the shell" {
+        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/programs" timeout 35
+        exec "cat" "edited" stdout "jterm\n"
+        exec "cat" "done" stdout "restored\n"
+    }
+    test clipboard "Copy UTF-8 from jterm into a second X11 client and paste back into bash" {
+        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/clipboard" timeout 30
+        exec "cat" "pasted" stdout "from clipboard 한글\n"
+    }
+    test mouse "Send SGR drag, wheel and modified buttons while keeping Shift-selection local" {
+        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/mouse" timeout 20
+        exec "cat" "events" stdout "ESC[<1;3;2MESC[<1;3;2mESC[<18;3;2MESC[<18;3;2mESC[<0;1;1MESC[<32;4;1MESC[<0;4;1mESC[<64;4;1M!"
+    }
+    test tmux "Create and switch tmux windows, resize the PTY and read Hangul from the pane" {
+        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/tmux" timeout 30
+        exec "cat" "windows" stdout "0\n1\n"
+        exec "cat" "size" stdout "19 74\n"
+        exec "cat" "capture" stdout "안녕\n"
+    }
+    test default "Start SHELL, scroll after a burst of output and restore the initial font size" {
+        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "sh" "${root}/tests/default-shell" timeout 30
+        exec "cat" "shell" stdout "bash\n"
+        exec "cat" "larger" stdout "26 87\n"
+        exec "cat" "reset" stdout "28 96\n"
+    }
+    test exit "Return the shell's status even while a background job keeps the slave PTY open" {
+        exec "xvfb-run" "-a" "timeout" "3" "${bin}" "-e" "sh" "-c" "trap '' HUP\nsleep 4 &\nexit 23" status 23 timeout 8
+    }
+}
+
+group render "Offscreen Vulkan terminal pixels" optional {
+    matrix "-O0" "-O3"
+    test cells "Draw a two-column syllable, cursor, solid borders and a composition at two scales" {
+        unset "JTERM_FONT"
+        env "JIHOOP_GUI_ASSETS" "${root}/../gui/assets"
+        exec "${jihoop}" "run" "--offline" "${variant}" "tests/render.jhp" timeout 30
+    }
+}
+
+group wayland "Private nested Wayland sessions" optional {
+    test input "Pass unclaimed Shift+Space through and exchange Korean text with wl-clipboard in Weston" {
+        needs build
+        env "JIHOOP_GUI_BACKEND" "wayland"
+        env "HOME" "${tmp}"
+        env "JTERM_BIN" "${bin}"
+        cwd "${tmp}"
+        exec "xvfb-run" "-a" "-s" "-screen 0 1200x900x24" "sh" "${root}/tests/wayland" timeout 35
+        exec "cat" "typed" stdout "gksrmf\n"
+        exec "cat" "pasted" stdout "붙여넣기\n"
+    }
+}
+
+group ime "Desktop input methods in private X11 and D-Bus sessions" optional {
+    before {
+        use desktop
+        env "JIHOOP_GUI_BACKEND" "x11"
+    }
+    each {
+        exec "xvfb-run" "-a" "-s" "-screen 0 1280x960x24" "dbus-run-session" "--" "sh" "${root}/tests/ime" "${source}" timeout 20
+        exec "cat" "result" expect
+    }
+    case fcitx "Use Fcitx 5's custom Ctrl+J, edit preedit text and commit it before Return" "fcitx" stdout "한글\ngksrmf\n"
+    case ibus "Use ibus-hangul's own toggle, edit the preedit and return to Latin input" "ibus" stdout "한글\ngksrmf\n"
+    case restart "Clear an interrupted preedit, pass through raw keys and reconnect to Fcitx 5" "restart" stdout "gksrmf\n한글\n"
+}
+
+group kwin "Private KDE Wayland session on a virtual output" optional {
+    before {
+        use desktop
+        env "JIHOOP_GUI_BACKEND" "wayland"
+    }
+    test fcitx "Switch with Fcitx 5 on Wayland and deliver each committed syllable to the PTY once" {
+        exec "dbus-run-session" "--" "sh" "${root}/tests/kwin" "fcitx" timeout 25
+        exec "cat" "partial" stdout "한"
+        exec "cat" "result" stdout "한글\ngksrmf\n"
+    }
+    test ibus "Switch with the IBus Wayland panel and retain only the committed text in the PTY" {
+        exec "dbus-run-session" "--" "sh" "${root}/tests/kwin" "ibus" timeout 25
+        exec "cat" "partial" stdout "한"
+        exec "cat" "result" stdout "한글\ngksrmf\n"
+    }
+    test window "Compare windowed terminal pixels in default and shared-memory modes at two sizes" {
+        exec "dbus-run-session" "--" "sh" "${root}/tests/kwin" "window" timeout 35
+        exec "cmp" "default-17.rgb" "shared-17.rgb"
+        exec "cmp" "default-9.rgb" "shared-9.rgb"
+    }
+    test resize "Restore the pixels and PTY dimensions of an odd-width window after fullscreen" {
+        write "small.js" `
+            const w = workspace.activeWindow;
+            const r = w.frameGeometry;
+            w.frameGeometry = { x: r.x, y: r.y, width: r.width - 215, height: r.height - 177 };
+        `
+        write "fullscreen.js" `workspace.activeWindow.fullScreen = true;`
+        write "restore.js" `workspace.activeWindow.fullScreen = false;`
+        exec "dbus-run-session" "--" "sh" "${root}/tests/kwin" "resize" timeout 35
+        exec "cat" "session.sizes" stdout "28 96\n20 74\n40 125\n20 74\n"
+        exec "cmp" "small.rgb" "restored.rgb"
+    }
+}

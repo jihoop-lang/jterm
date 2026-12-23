@@ -1,0 +1,274 @@
+import gui as ui
+import "grid.jhp" as grid
+import "boxes.jhp" as boxes
+import tui
+import std.arena as mem
+import std.env
+
+pub const PAD_X = 14
+pub const PAD_Y = 12
+pub const DEFAULT_SIZE = 17
+const ACCENT = 0x8ce3c7
+const SELECT = 0x314d71
+
+pub struct Selection {
+    active: bool, dragging: bool, start_x: i64, start_y: i64, end_x: i64, end_y: i64
+}
+
+pub struct View {
+    regular: ui.CellFont, bold: ui.CellFont, italic: ui.CellFont, bold_italic: ui.CellFont
+    cw: i64, ch: i64, focused: bool, selected: Selection, mouse_x: i64, mouse_y: i64
+    pending: *mem.Buffer, caret: i64, anchor: i64, columns: i64
+}
+
+pub fn cell_width(px: i64) -> i64 { (px * 3 + 2) / 5 }
+pub fn cell_height(px: i64) -> i64 { (px * 4 + 1) / 3 }
+
+pub fn set_size(v: *View, px: i64) {
+    v.cw = cell_width(px)
+    v.ch = cell_height(px)
+    v.regular.pixels = px
+    v.bold.pixels = px
+    v.italic.pixels = px
+    v.bold_italic.pixels = px
+}
+
+fn variant(w: *ui.Window, a: *mem.Arena, prefix: *u8, name: *u8, fallback: *ui.Face) -> *ui.Face {
+    if prefix == null { return fallback }
+    let face = ui.load_font(w, mem.join(a, prefix, name))
+    if face == null { return fallback }
+    face
+}
+
+pub fn fonts(w: *ui.Window, v: *View, a: *mem.Arena, entries: **u8, px: i64) -> bool {
+    v.pending = mem.buffer(a)
+    let hangul = ui.bundled_font(w, entries, false)
+    let heavy = ui.bundled_font(w, entries, true)
+    if hangul == null || heavy == null { return false }
+    let custom = env.get(entries, "JTERM_FONT")
+    var prefix: *u8 = null
+    var face: *ui.Face = null
+    if custom != null && custom[0] != 0 {
+        face = ui.load_font(w, custom)
+        if face == null { return false }
+    } else {
+        let paths = ["/usr/share/fonts/source-foundry-hack-fonts/Hack-",
+                     "/usr/share/fonts/truetype/hack/Hack-",
+                     "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-",
+                     "/usr/share/fonts/truetype/liberation2/LiberationMono-",
+                     "/usr/share/fonts/liberation-mono-fonts/LiberationMono-"]
+        var i = 0
+        while i < 5 && face == null {
+            face = variant(w, a, paths[i], "Regular.ttf", null)
+            if face != null { prefix = paths[i] }
+            i += 1
+        }
+    }
+    if face == null { face = hangul }
+    var emoji = ui.load_font(w, "/usr/share/fonts/google-noto-emoji-fonts/NotoEmoji-Regular.ttf")
+    if emoji == null { emoji = ui.load_font(w, "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf") }
+    if emoji == null { emoji = ui.load_font(w, "/usr/share/fonts/gdouros-symbola/Symbola.ttf") }
+    let bold = variant(w, a, prefix, "Bold.ttf", if face == hangul { heavy } else { face })
+    v.regular.face = face
+    v.regular.fallback = [hangul, emoji]
+    v.bold.face = bold
+    v.bold.fallback = [heavy, emoji]
+    v.italic.face = variant(w, a, prefix, "Italic.ttf", face)
+    v.italic.fallback = [hangul, emoji]
+    v.bold_italic.face = variant(w, a, prefix, "BoldItalic.ttf", bold)
+    v.bold_italic.fallback = [heavy, emoji]
+    v.focused = true
+    set_size(v, px)
+    true
+}
+
+pub fn position(v: *View, g: *grid.Grid, x: i64, y: i64) {
+    v.mouse_x = grid.clamp((x - PAD_X) / v.cw, 0, g.cols - 1)
+    v.mouse_y = grid.clamp((y - PAD_Y) / v.ch, 0, g.rows - 1)
+}
+
+pub fn start_selection(v: *View, g: *grid.Grid) {
+    let s = &v.selected
+    s.active = false
+    s.dragging = true
+    s.start_x = v.mouse_x
+    s.start_y = v.mouse_y - g.page.offset
+    s.end_x = s.start_x
+    s.end_y = s.start_y
+}
+
+pub fn drag(v: *View, g: *grid.Grid) {
+    let s = &v.selected
+    if !s.dragging { return }
+    s.end_x = v.mouse_x
+    s.end_y = v.mouse_y - g.page.offset
+    s.active = s.start_x != s.end_x || s.start_y != s.end_y
+}
+
+fn ordered(s: Selection) -> Selection {
+    var r = s
+    if s.start_y > s.end_y || (s.start_y == s.end_y && s.start_x > s.end_x) {
+        r.start_x = s.end_x
+        r.start_y = s.end_y
+        r.end_x = s.start_x
+        r.end_y = s.start_y
+    }
+    r
+}
+
+fn contains(s: Selection, x: i64, y: i64, width: i64) -> bool {
+    s.active && y >= s.start_y && y <= s.end_y &&
+    (y > s.start_y || x + width > s.start_x) && (y < s.end_y || x <= s.end_x)
+}
+
+pub fn copy_selection(v: *View, g: *grid.Grid, out: *mem.Buffer) -> bool {
+    let s = ordered(v.selected)
+    if !s.active || s.start_y < -g.page.history || s.end_y >= g.rows { return true }
+    var y = s.start_y
+    while y <= s.end_y {
+        var x = 0
+        let begin = out.len
+        var last = begin
+        while x < g.cols {
+            let c = grid.at(g, x, y)
+            if c.width != 0 && contains(s, x, y, c.width) {
+                if c.bytes == 0 { mem.push(out, 32) }
+                else { mem.append(out, &c.text[0], c.bytes); last = out.len }
+            }
+            x += 1
+        }
+        // A wide cluster can leave an unused column at a soft break.
+        // Keep typed spaces on that line, but omit empty padding cells.
+        out.len = last
+        if !grid.wrapped(g, y) || y == s.end_y {
+            while out.len > begin && out.data[out.len - 1] == 32 { out.len -= 1 }
+            if y != s.end_y { mem.push(out, 10) }
+        }
+        if out.len > ui.CLIPBOARD_LIMIT { out.len = 0; return false }
+        y += 1
+    }
+    true
+}
+
+fn bounds(v: *View, x: i64, y: i64, span: i64) -> ui.Rect {
+    ui.rect(PAD_X + x * v.cw, PAD_Y + y * v.ch, v.cw * span, v.ch)
+}
+
+fn font(v: *View, c: *grid.Cell) -> ui.CellFont {
+    if c.italic { return if c.bold { v.bold_italic } else { v.italic } }
+    if c.bold { return v.bold }
+    v.regular
+}
+
+fn line(w: *ui.Window, r: ui.Rect, y: i64, color: i64) -> bool {
+    ui.fill(w, ui.rect(r.x, r.y + y, r.width, 1), color)
+}
+
+fn draw_cell(w: *ui.Window, v: *View, c: *grid.Cell, r: ui.Rect, cursor: i64, selected: bool) -> bool {
+    var bg = if selected { SELECT } else { c.bg as i64 }
+    var fg = if selected { 0xf7faff } else { c.fg as i64 }
+    if cursor >= 0 && cursor <= 2 && v.focused { bg = ACCENT; fg = grid.BG }
+    if bg != grid.BG && !ui.fill(w, r, bg) { return false }
+    if c.bytes != 0 && c.text[0] != 32 {
+        let cp = tui.scalar(&c.text[0], c.bytes)
+        if boxes.supported(cp) {
+            if !boxes.draw(w, r, cp, fg) { return false }
+        } else if !ui.cell_text(w, font(v, c), r, &c.text[0], c.bytes, fg) { return false }
+    }
+    if c.underline && !line(w, r, r.height - 3, fg) { return false }
+    if c.strike && !line(w, r, r.height / 2, fg) { return false }
+    if cursor < 0 { return true }
+    if !v.focused { return ui.stroke(w, r, 0, 1.0, ACCENT) }
+    if cursor > 4 { return ui.fill(w, ui.rect(r.x, r.y + 1, 2, r.height - 2), ACCENT) }
+    if cursor > 2 { return ui.fill(w, ui.rect(r.x, r.y + r.height - 3, r.width, 2), ACCENT) }
+    true
+}
+
+// The input method owns editing. Retain a copy only for rendering, with
+// byte offsets converted to terminal columns at grapheme boundaries.
+pub fn preedit(v: *View, data: *u8, bytes: i64, start: i64, end: i64) {
+    let b = v.pending
+    b.len = 0
+    v.columns = 0
+    v.caret = -1
+    v.anchor = -1
+    if bytes <= 0 || data == null { return }
+    mem.append(b, data, bytes)
+    var i = 0
+    while i < bytes {
+        if i == start { v.caret = v.columns }
+        if i == end { v.anchor = v.columns }
+        let glyph = tui.glyph(data + i, bytes - i)
+        v.columns += glyph.cells
+        i += glyph.bytes
+    }
+    if start == bytes { v.caret = v.columns }
+    if end == bytes { v.anchor = v.columns }
+}
+
+// Keep the active segment visible near the right margin, without wrapping
+// into the application's next row or splitting a double-width character.
+fn draw_preedit(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
+    let b = v.pending
+    let y = g.page.y
+    let shift = grid.clamp(v.caret - g.cols + 1, 0, grid.clamp(v.columns - g.cols, 0, v.columns))
+    let x = grid.clamp(g.page.x, 0, grid.clamp(g.cols - v.columns, 0, g.cols)) - shift
+    let first = if v.anchor < v.caret { v.anchor } else { v.caret }
+    let last = if v.anchor > v.caret { v.anchor } else { v.caret }
+    var i = 0
+    var col = 0
+    while i < b.len && x + col < g.cols {
+        let glyph = tui.glyph(b.data + i, b.len - i)
+        if x + col >= 0 && x + col + glyph.cells <= g.cols {
+            let r = bounds(v, x + col, y, glyph.cells)
+            let bg = if col >= first && col < last { SELECT } else { 0x23453f }
+            if !ui.fill(w, r, bg) || !line(w, r, r.height - 2, ACCENT) { return false }
+            if glyph.safe && !ui.cell_text(w, v.regular, r, b.data + i, glyph.bytes, 0xe5fff6) { return false }
+        }
+        i += glyph.bytes
+        col += glyph.cells
+    }
+    if v.caret >= 0 && v.caret == v.anchor {
+        let r = bounds(v, x + v.caret, y, 1)
+        let dx = if x + v.caret == g.cols { -2 } else { 0 }
+        if !ui.fill(w, ui.rect(r.x + dx, r.y + 2, 2, r.height - 4), ACCENT) { return false }
+    }
+    true
+}
+
+pub fn draw(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
+    if !ui.clear(w, grid.BG) { return false }
+    let p = &g.page
+    let selection = ordered(v.selected)
+    let composing = v.focused && p.offset == 0 && v.pending.len != 0
+    let cursor = !g.hidden && p.offset == 0 && !composing
+    var y = 0
+    while y < g.rows {
+        let source = y - p.offset
+        let row = grid.at(g, 0, source)
+        var x = 0
+        while x < g.cols {
+            let c = row + x
+            let width = c.width as i64
+            if width > 0 {
+                let focus = cursor && p.y == y && p.x >= x && p.x < x + width
+                let selected = contains(selection, x, source, width)
+                if focus || selected || c.bytes != 0 || c.bg as i64 != grid.BG {
+                    let r = bounds(v, x, y, width)
+                    if !draw_cell(w, v, c, r, if focus { g.cursor } else { -1 }, selected) { return false }
+                }
+            }
+            x += 1
+        }
+        y += 1
+    }
+    if composing && !draw_preedit(w, v, g) { return false }
+    ui.text_cursor(w, bounds(v, p.x, p.y, 1))
+    if p.offset > 0 {
+        let h = g.rows * v.ch
+        let thumb = grid.clamp(h * g.rows / (g.rows + p.history), 12, h)
+        let top = PAD_Y + (h - thumb) * (p.history - p.offset) / p.history
+        if !ui.rounded(w, ui.rect(w.width - 7, top, 4, thumb), 2, 0x65748c) { return false }
+    }
+    ui.present(w)
+}

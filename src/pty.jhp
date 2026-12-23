@@ -1,0 +1,180 @@
+import std.ffi
+import std.arena as mem
+import std.env
+import std.bytes { has_prefix }
+import libjihoop.linux *
+import libjihoop.numbers *
+import libjihoop.socket
+
+struct Size { rows: u16, cols: u16, width: u16, height: u16 }
+pub struct Session { fd: i64, pid: i64, gate: i64, pidfd: i64, reaped: bool, status: i64 }
+
+fn size(cols: i64, rows: i64) -> Size {
+    var s = zeroed(Size)
+    s.rows = rows as u16
+    s.cols = cols as u16
+    s
+}
+
+pub fn resize(fd: i64, cols: i64, rows: i64) -> bool {
+    if cols < 1 || rows < 1 || cols > 65535 || rows > 65535 { return false }
+    var s = size(cols, rows)
+    var rc = os_ioctl(fd, 0x5414, (&s) as *u8)
+    while rc == -4 { rc = os_ioctl(fd, 0x5414, (&s) as *u8) }
+    rc == 0
+}
+
+fn environment(a: *mem.Arena, entries: **u8) -> **u8 {
+    var count = 0
+    while entries[count] != null { count += 1 }
+    let vars = mem.alloc_array(*u8, a, count + 3)
+    vars[0] = "TERM=xterm-256color"
+    vars[1] = "COLORTERM=truecolor"
+    var n = 2
+    var i = 0
+    while i < count {
+        let v = entries[i]
+        if !has_prefix(v, "TERM=") && !has_prefix(v, "COLORTERM=") &&
+           !has_prefix(v, "LINES=") && !has_prefix(v, "COLUMNS=") {
+            vars[n] = v
+            n += 1
+        }
+        i += 1
+    }
+    vars
+}
+
+// Search each directory with execve itself. Preserve argv[0], empty
+// arguments and PATH entries. Never route arguments through another shell.
+fn execute(a: *mem.Arena, args: **u8, vars: **u8) -> i64 {
+    let name = args[0]
+    var i = 0
+    while name[i] != 0 {
+        if name[i] == '/' { return syscall(LINUX_NR_EXECVE, name, args, vars) }
+        i += 1
+    }
+    if i == 0 { return -2 }
+    var path = env.get(vars, "PATH")
+    if path == null { path = "/usr/bin:/bin" }
+    let b = mem.buffer(a)
+    var error = -2
+    var start = 0
+    i = 0
+    while true {
+        if path[i] == ':' || path[i] == 0 {
+            b.len = 0
+            if i > start {
+                mem.append(b, path + start, i - start)
+                mem.push(b, '/')
+            }
+            mem.append_string(b, name)
+            let rc = syscall(LINUX_NR_EXECVE, mem.as_c_string(b), args, vars)
+            if rc == -13 { error = rc }
+            else if rc != -2 && rc != -20 { return rc }
+            if path[i] == 0 { break }
+            start = i + 1
+        }
+        i += 1
+    }
+    error
+}
+
+// A background job may hold a slave descriptor after the shell exits.
+// Cache wait4's result for finish, including on kernels without pidfds.
+pub fn exited(p: *Session) -> bool {
+    if p.pid <= 0 || p.reaped { return true }
+    let result = syscall(LINUX_NR_WAIT4, p.pid, &p.status, 1)
+    if result == 0 || result == -4 { return false }
+    if result != p.pid { p.status = 1 << 8 }
+    p.reaped = true
+    true
+}
+
+pub fn finish(p: *Session) -> i64 {
+    if p.pid <= 0 { return 1 }
+    if p.gate >= 0 { os_close(p.gate) }
+    // Closing the master signals the foreground process group. When the
+    // program already closed its last slave fd, let it finish returning
+    // its exit status before releasing the master.
+    var tty = poll_fd(p.fd, 0)
+    let hung_up = os_poll_fds(&tty, 1, 0) > 0 && (poll_events(tty) & POLLHUP) != 0
+    if !hung_up { os_close(p.fd) }
+    let deadline = os_millis() + 500
+    while !exited(p) {
+        if os_millis() >= deadline {
+            syscall(LINUX_NR_KILL, p.pid, 9)
+            var result = os_wait(p.pid, &p.status)
+            while result == -4 { result = os_wait(p.pid, &p.status) }
+            if result != p.pid { p.status = 1 << 8 }
+            break
+        }
+        if p.pidfd >= 0 { os_wait_fd(p.pidfd, POLLIN, 100) }
+        else { os_poll(null, 0, 5) }
+    }
+    if hung_up { os_close(p.fd) }
+    if p.pidfd >= 0 { os_close(p.pidfd) }
+    let status = p.status
+    *p = zeroed(Session)
+    if (status & 127) != 0 { return 128 + (status & 127) }
+    status >> 8
+}
+
+// Fork before Vulkan starts threads. The child waits for the first window
+// size. If setup fails, closing the gate cancels the command before exec.
+pub fn start(p: *Session, args: **u8, entries: **u8, cols: i64, rows: i64) -> bool {
+    if p.pid > 0 || args == null || args[0] == null || entries == null ||
+       cols < 1 || rows < 1 || cols > 65535 || rows > 65535 { return false }
+    let lib = ffi.open("libc.so.6")
+    if lib == null { return false }
+    var spawn: cfn(*i32, *u8, *u8, *Size) -> i32 = null
+    if !ffi.bind(lib, "forkpty", &spawn) { ffi.close(lib); return false }
+    var pair = zeroed([2]i32)
+    if socket.pair(&pair) != 0 { ffi.close(lib); return false }
+    var gate = pair[1] as i64
+    // forkpty replaces all three standard descriptors.
+    if gate <= 2 {
+        let copy = syscall(LINUX_NR_FCNTL, gate, 1030, 3)
+        os_close(gate)
+        if copy < 0 { os_close(pair[0] as i64); ffi.close(lib); return false }
+        gate = copy
+    }
+    var s = size(cols, rows)
+    var fd: i32 = -1
+    let pid = spawn(&fd, null, null, &s)
+    if pid == 0 {
+        if pair[0] > 2 { os_close(pair[0] as i64) }
+        var go = 0u8
+        var got = os_read(gate, &go, 1)
+        while got == -4 { got = os_read(gate, &go, 1) }
+        if got != 1 { os_exit(1) }
+        let a = mem.arena()
+        let err = execute(a, args, environment(a, entries))
+        let code = if err == -2 || err == -20 { 127 } else { 126 }
+        var result = code as u8
+        socket.send(gate, &result, 1, -1)
+        os_exit(code)
+    }
+    os_close(gate)
+    ffi.close(lib)
+    if pid < 0 { os_close(pair[0] as i64); return false }
+    p.pid = pid as i64
+    p.pidfd = syscall(LINUX_NR_PIDFD_OPEN, p.pid, 0)
+    p.fd = fd as i64
+    p.gate = pair[0] as i64
+    if os_nonblocking(p.fd, true) != 0 { finish(p); return false }
+    true
+}
+
+// Close-on-exec makes EOF the success signal. On failure the child
+// reports the same status it will return, even when stderr is a PTY.
+pub fn launch(p: *Session) -> i64 {
+    if p.pid <= 0 || p.gate < 0 { return 1 }
+    if socket.send_all(p.gate, "!", 1, -1) != 1 { return 1 }
+    var code = 0u8
+    var got = os_read(p.gate, &code, 1)
+    while got == -4 { got = os_read(p.gate, &code, 1) }
+    os_close(p.gate)
+    p.gate = -1
+    if got < 0 { return 1 }
+    code as i64
+}

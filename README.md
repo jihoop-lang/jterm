@@ -1,0 +1,148 @@
+# jterm
+
+[한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
+
+A single-window Linux terminal emulator written in Jihoop. Each window
+runs one shell or program on its own pseudo-terminal (PTY). The sibling
+`gui` library handles Wayland, X11 and Vulkan. `tui` supplies the character
+boundaries and column widths used by the terminal and its applications.
+
+![jsh in jterm with Fcitx 5 composing the last Korean syllable](examples/jterm.png)
+
+## Run from the Jihoop workspace
+
+Use the current `jihoop`, `gui` and `tui` checkouts alongside `jterm`.
+The workspace compiler and runtime include UTF-8 encoding, nonblocking
+pipes and descriptor passing used by these sources. Use jbuild from the
+workspace root. If needed, run `./jbuild/bootstrap` and put `$PWD/jbuild/out`
+on PATH. The regular build is offline with these local dependencies.
+
+```sh
+jbuild -C jterm build
+./jterm/out/jterm
+```
+
+With no arguments jterm starts `$SHELL` or falls back to `/bin/sh`. To
+try the local jsh in a separate session, build it and specify its path.
+
+```sh
+jbuild -C jsh build
+./jterm/out/jterm -e ./jsh/out/jsh --private --no-config
+```
+
+Use `-e jsh` if jsh is on PATH. `-e` and `--` pass the program and all
+remaining arguments directly to the PTY child. The working directory
+carries over. Use an explicit shell for pipelines. The window closes when
+the session ends and jterm returns the child status. An invalid command
+line returns 2. An unavailable executable returns 126 or 127.
+
+```sh
+./jterm/out/jterm --font-size 20 -e bash
+./jterm/out/jterm -- sh -c 'ls -la | less'
+```
+
+The runtime needs x86-64 or AArch64 Linux, glibc 2.34 or later,
+`libxkbcommon.so.0`, a local Wayland or X11 session and a Vulkan 1.1
+driver. Mesa lavapipe works for software rendering. Automatic display
+selection tries Wayland first. Set `JIHOOP_GUI_BACKEND` to `wayland`
+or `x11` to choose one. `JIHOOP_GUI_SHM=1` uses Wayland shared memory.
+
+The default font size is 17 logical pixels, adjustable from 9 to 48.
+jterm looks for Hack, Adwaita Mono or Liberation Mono and uses gui's
+Nanum Gothic fonts for Korean and fallback. Set `JTERM_FONT` to the path
+of a TrueType file to select another primary face. If you move the binary,
+set `JIHOOP_GUI_ASSETS` to the absolute path of `gui/assets`.
+
+## Input
+
+Switch languages with the shortcut configured in Fcitx 5 or IBus.
+jterm displays the current composition with an underline and sends only
+committed text to the program. For example, enable Hangul in your desktop
+input method and type `gksrmf` with the two-set layout to enter `한글`.
+If the desktop leaves Shift+Space unassigned, it types a space.
+
+On Wayland, choose the input method in the compositor's settings.
+jterm uses `text-input-v3` and reports the cursor position without
+sharing the terminal contents. On X11, gui uses `XMODIFIERS`
+(`@im=fcitx` or `@im=ibus`) and the matching optional client library,
+`libFcitx5GClient.so.2` or `libibus-1.0.so.5`. If the input method is
+unavailable, ordinary layout-aware keys still work.
+
+| Action | Shortcut |
+| --- | --- |
+| Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
+| Copy the selection or paste text | Ctrl+Shift+C or Ctrl+Shift+V. Shift+Insert also pastes. |
+| Read earlier output | Mouse wheel or Shift+PageUp and Shift+PageDown |
+| Enlarge, shrink or reset the font | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
+| Interrupt a foreground command | Ctrl+C |
+| Move an undecorated Wayland window | Drag the top margin |
+
+The clipboard accepts up to 262,016 bytes of UTF-8 text per transfer.
+Control bytes are filtered and bracketed paste is used when requested by
+the application. Pasting line breaks into a shell can run commands.
+
+## Terminal behavior
+
+jterm sets `TERM=xterm-256color` and `COLORTERM=truecolor`. It handles
+common VT cursor and editing commands, ANSI and RGB colors, scroll
+regions, alternate screens, application cursor keys, mouse reporting
+and focus events. Try `vim`, `tmux` or the workspace's `tui` gallery.
+The primary screen rewraps on resize. The application receives the new
+PTY dimensions.
+
+![The interactive tui palette at 74 columns and 20 rows](examples/gallery.png)
+
+The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.
+The main screen and its history share 1,024 rows. A cell holds up to
+32 bytes for a character cluster. Emoji coverage depends on available
+outline fonts. Joined emoji can show only the first component.
+Control strings for images, title changes and remote clipboard writes
+are ignored. Tabs and split panes are outside this first version.
+
+## Check a change
+
+Run specific cases from the workspace root. The PTY cases use local
+sockets and `/dev/ptmx`. Offscreen rendering needs Vulkan.
+
+```sh
+jbuild -C jterm test --groups
+jbuild -C jterm test --show grid/reflow
+jbuild -C jterm test grid/reflow keys/composition pty/command
+jbuild -C jterm test render/cells
+```
+
+The optional `x11` cases send input only to a private Xvfb server. They
+use `xvfb-run`, xauth, xdotool, Bash, pgrep, Vim, tmux and Python with Tk.
+Build the local programs before trying the interactive cases.
+
+```sh
+jbuild -C jsh build
+jbuild -C tui build
+jbuild -C jpm build
+jbuild -C jterm test x11/shell x11/programs x11/clipboard
+jbuild -C jterm test x11/mouse x11/tmux x11/default x11/exit
+```
+
+`jbuild -C jterm test wayland/input` checks ordinary key input and
+Korean clipboard transfer with `wl-copy` and `wl-paste`. It runs Weston's
+X11 backend, Pixman renderer and kiosk shell inside Xvfb.
+
+The following cases use temporary homes and private D-Bus sessions.
+The `ime` group uses Xvfb with Fcitx 5 or IBus, its client library and
+its Hangul engine. The restart case also uses xwd and ImageMagick to
+check that an interrupted composition disappears. The `kwin` group uses
+a virtual KWin Wayland output, `wayland-info` and Qt 6's `qdbus`. Its
+input cases use Python 3 with Fcitx 5 or the IBus Wayland panel and the
+matching Hangul engine. The window case uses Spectacle and ImageMagick
+to compare the default and shared-memory frames at 988×668 and 508×360.
+The resize case checks the pixels and PTY dimensions of a 773×491
+window before and after a fullscreen transition in that virtual session.
+
+```sh
+jbuild -C jterm test ime/fcitx ime/ibus ime/restart
+jbuild -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
+```
+
+`display/wayland` and `display/x11` briefly open windows on the current
+desktop without generating input. `compile/linux` cross-builds both Linux
+architectures.

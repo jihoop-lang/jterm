@@ -1,0 +1,346 @@
+import std.arena as mem
+import std.bytes { copy_bytes }
+import tui
+
+pub const BG = 0x10151e
+pub const FG = 0xdce5ee
+pub const WIDTH = 512
+pub const HEIGHT = 256
+const LINES = 1024
+
+pub struct Style {
+    fg: i64, bg: i64
+    bold: bool, faint: bool, reverse: bool, underline: bool, strike: bool, invisible: bool, italic: bool
+}
+pub struct Cell {
+    text: [32]u8, bytes: u8, width: u8
+    fg: u32, bg: u32, bold: bool, underline: bool, strike: bool, italic: bool
+}
+struct Row { cells: [512]Cell, wrapped: bool }
+struct Saved { x: i64, y: i64, ink: Style, graphics: bool, wrap: bool }
+pub struct Page {
+    lines: *Row, capacity: i64, top: i64, history: i64, offset: i64
+    x: i64, y: i64, wrap: bool, saved: Saved, scrolls: i64
+}
+pub struct Grid {
+    cols: i64, rows: i64, page: Page, other: Page, alternate: bool, spare: *Row
+    ink: Style, graphics: bool, last: Cell
+    upper: i64, lower: i64, tabs: [512]bool
+    hidden: bool, cursor: i64, autowrap: bool, origin: bool, insert: bool
+    app_keys: bool, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
+    mode: i64, params: [32]i64, sub: [32]bool, index: i64, prefix: u8, intermediate: u8
+    bytes: [4]u8, used: i64, reply: *mem.Buffer
+}
+
+pub fn clamp(value: i64, low: i64, high: i64) -> i64 {
+    if value < low { return low }
+    if value > high { return high }
+    value
+}
+
+fn row(p: *Page, y: i64) -> *Row {
+    p.lines + ((p.top + y + p.capacity) % p.capacity)
+}
+
+pub fn at(g: *Grid, x: i64, y: i64) -> *Cell { &row(&g.page, y).cells[x] }
+pub fn wrapped(g: *Grid, y: i64) -> bool { row(&g.page, y).wrapped }
+
+fn normal() -> Style {
+    var s = zeroed(Style)
+    s.fg = FG
+    s.bg = BG
+    s
+}
+
+fn blank(bg: i64) -> Cell {
+    var c = zeroed(Cell)
+    c.bg = bg as u32
+    c.width = 1
+    c
+}
+
+// Erasing either half of a wide character invalidates the whole cluster.
+fn clear_line(r: *Row, start: i64, end: i64, bg: i64) {
+    var x = start
+    var limit = end
+    if x > 0 && r.cells[x - 1].width == 2 { x -= 1 }
+    if limit < WIDTH && limit > 0 && r.cells[limit - 1].width == 2 { limit += 1 }
+    let empty = blank(bg)
+    while x < limit {
+        r.cells[x] = empty
+        x += 1
+    }
+}
+
+fn erase(g: *Grid, y: i64, start: i64, end: i64) {
+    let r = row(&g.page, y)
+    clear_line(r, start, end, g.ink.bg)
+    if end == g.cols { r.wrapped = false }
+}
+
+fn advance(p: *Page, count: i64, rows: i64) {
+    p.top = (p.top + count + p.capacity) % p.capacity
+    p.history = clamp(p.history + count, 0, p.capacity - rows)
+    p.scrolls += count
+    if p.offset > 0 { p.offset = clamp(p.offset + count, 0, p.history) }
+}
+
+include "reflow.jhp"
+
+fn size_page(p: *Page, g: *Grid, cols: i64, rows: i64, history: bool) {
+    let old_cols = g.cols
+    let old_rows = g.rows
+    if history && old_cols > 0 && cols != old_cols {
+        reflow(p, &g.spare, old_cols, old_rows, cols, rows)
+        return
+    }
+    var kept = old_rows
+    if p.y >= rows {
+        let shift = p.y - rows + 1
+        advance(p, shift, rows)
+        p.y -= shift
+        p.saved.y = clamp(p.saved.y - shift, 0, rows - 1)
+        kept -= shift
+    } else if rows > old_rows && p.history > 0 {
+        let back = clamp(rows - old_rows, 0, p.history)
+        advance(p, -back, rows)
+        p.y += back
+        p.saved.y = clamp(p.saved.y + back, 0, rows - 1)
+        kept += back
+    }
+    p.history = if history { clamp(p.history, 0, p.capacity - rows) } else { 0 }
+    p.offset = clamp(p.offset, 0, p.history)
+    p.x = clamp(p.x, 0, cols - 1)
+    p.saved.x = clamp(p.saved.x, 0, cols - 1)
+    p.saved.y = clamp(p.saved.y, 0, rows - 1)
+    if cols != old_cols { p.wrap = false; p.saved.wrap = false }
+    var y = -p.history
+    while y < rows {
+        let r = row(p, y)
+        if y >= kept {
+            clear_line(r, 0, cols, BG)
+            r.wrapped = false
+        } else if old_cols != cols {
+            if cols > old_cols { clear_line(r, old_cols, cols, BG) }
+            else if r.cells[cols - 1].width == 2 { clear_line(r, cols - 1, cols, BG) }
+            r.wrapped = false
+        }
+        y += 1
+    }
+}
+
+pub fn resize(g: *Grid, columns: i64, lines: i64) {
+    let cols = clamp(columns, 2, WIDTH)
+    let rows = clamp(lines, 1, HEIGHT)
+    if cols == g.cols && rows == g.rows { return }
+    size_page(&g.page, g, cols, rows, !g.alternate)
+    size_page(&g.other, g, cols, rows, g.alternate)
+    g.cols = cols
+    g.rows = rows
+    g.upper = 0
+    g.lower = rows - 1
+}
+
+fn defaults(g: *Grid) {
+    g.ink = normal()
+    g.upper = 0
+    g.lower = g.rows - 1
+    g.autowrap = true
+    g.hidden = false
+    g.cursor = 0
+    g.app_keys = false
+    g.bracketed = false
+    g.mouse = 0
+    g.sgr_mouse = false
+    g.focus = false
+    g.origin = false
+    g.insert = false
+    g.graphics = false
+    g.last = zeroed(Cell)
+    var i = 0
+    while i < WIDTH { g.tabs[i] = i % 8 == 0; i += 1 }
+}
+
+pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
+    *g = zeroed(Grid)
+    g.page.lines = mem.alloc_array(Row, a, LINES)
+    g.spare = mem.alloc_array(Row, a, LINES)
+    g.page.capacity = LINES
+    g.other.lines = mem.alloc_array(Row, a, HEIGHT)
+    g.other.capacity = HEIGHT
+    g.reply = mem.buffer(a)
+    resize(g, cols, rows)
+    defaults(g)
+    g.page.saved.ink = normal()
+    g.other.saved.ink = normal()
+}
+
+fn save(g: *Grid) {
+    let p = &g.page
+    p.saved = Saved { x: p.x, y: p.y, ink: g.ink, graphics: g.graphics, wrap: p.wrap }
+}
+
+fn restore(g: *Grid) {
+    let p = &g.page
+    p.x = clamp(p.saved.x, 0, g.cols - 1)
+    p.y = clamp(p.saved.y, 0, g.rows - 1)
+    g.ink = p.saved.ink
+    g.graphics = p.saved.graphics
+    p.wrap = p.saved.wrap && p.x == g.cols - 1
+}
+
+fn clear(g: *Grid) {
+    var y = 0
+    while y < g.rows { erase(g, y, 0, g.cols); y += 1 }
+    g.page.x = 0
+    g.page.y = 0
+    g.page.wrap = false
+}
+
+fn switch_page(g: *Grid, on: bool, mode: i64) {
+    if g.alternate == on { return }
+    if on && mode == 1049 { save(g) }
+    let prev = g.page
+    g.page = g.other
+    g.other = prev
+    g.alternate = on
+    g.upper = 0
+    g.lower = g.rows - 1
+    if on && mode != 47 { clear(g) }
+    if !on && mode == 1049 { restore(g) }
+}
+
+fn move_row(g: *Grid, dst: i64, src: i64) {
+    let r = row(&g.page, dst)
+    let from = row(&g.page, src)
+    mem.copy_array(Cell, &r.cells[0], &from.cells[0], g.cols)
+    r.wrapped = from.wrapped
+}
+
+// Positive distances move rows up. Only full main-screen scrolling
+// contributes to scrollback. A scroll region preserves its neighbours.
+fn scroll(g: *Grid, top: i64, bottom: i64, distance: i64) {
+    let count = bottom - top + 1
+    let n = clamp(distance, -count, count)
+    if n > 0 {
+        var y = top
+        if !g.alternate && top == 0 && bottom == g.rows - 1 {
+            advance(&g.page, n, g.rows)
+            y = bottom + 1 - n
+        } else {
+            while y + n <= bottom { move_row(g, y, y + n); y += 1 }
+        }
+        while y <= bottom { erase(g, y, 0, g.cols); y += 1 }
+    } else if n < 0 {
+        var y = bottom
+        while y + n >= top { move_row(g, y, y + n); y -= 1 }
+        while y >= top { erase(g, y, 0, g.cols); y -= 1 }
+    }
+}
+
+fn newline(g: *Grid) {
+    g.page.wrap = false
+    if g.page.y == g.lower { scroll(g, g.upper, g.lower, 1) }
+    else if g.page.y < g.rows - 1 { g.page.y += 1 }
+}
+
+fn shift(g: *Grid, distance: i64) {
+    let p = &g.page
+    let r = row(p, p.y)
+    let n = clamp(distance, p.x - g.cols, g.cols - p.x)
+    if r.cells[p.x].width == 0 { erase(g, p.y, p.x, p.x + 1) }
+    if n > 0 {
+        var i = g.cols - 1
+        while i >= p.x + n { r.cells[i] = r.cells[i - n]; i -= 1 }
+        while i >= p.x { r.cells[i] = blank(g.ink.bg); i -= 1 }
+        if r.cells[g.cols - 1].width == 2 { r.cells[g.cols - 1] = blank(g.ink.bg) }
+    } else if n < 0 {
+        var i = p.x
+        while i - n < g.cols { r.cells[i] = r.cells[i - n]; i += 1 }
+        if r.cells[p.x].width == 0 { r.cells[p.x] = blank(g.ink.bg) }
+        clear_line(r, i, g.cols, g.ink.bg)
+    }
+    r.wrapped = false
+}
+
+fn wrap_line(g: *Grid) {
+    row(&g.page, g.page.y).wrapped = true
+    g.page.x = 0
+    newline(g)
+}
+
+fn place(g: *Grid, c: Cell) {
+    let p = &g.page
+    let width = c.width as i64
+    if g.autowrap && (p.wrap || p.x + width > g.cols) { wrap_line(g) }
+    if p.x + width > g.cols { return }
+    if g.insert { shift(g, width) }
+    let r = row(p, p.y)
+    if r.cells[p.x].width != 1 || width == 2 { clear_line(r, p.x, p.x + width, g.ink.bg) }
+    r.cells[p.x] = c
+    if width == 2 {
+        r.cells[p.x + 1].width = 0
+        r.cells[p.x + 1].bg = c.bg
+    }
+    g.last = c
+    p.x += width
+    if p.x >= g.cols { p.x = g.cols - 1; p.wrap = true }
+}
+
+// A read can end anywhere, even between a base and its combining marks.
+// Recheck just the preceding cluster using tui's public boundary rules.
+fn extend(g: *Grid, s: *u8, n: i64) -> bool {
+    let p = &g.page
+    var x = if p.wrap { p.x } else { p.x - 1 }
+    if x < 0 { return false }
+    if at(g, x, p.y).width == 0 && x > 0 { x -= 1 }
+    let prev = at(g, x, p.y)
+    let used = prev.bytes as i64
+    if used == 0 || used + n > 32 { return false }
+    var c = *prev
+    copy_bytes(&c.text[used], s, n)
+    let glyph = tui.glyph(&c.text[0], used + n)
+    if glyph.bytes != used + n && !(tui.scalar(s, n) == 0x200d && c.width == 2) { return false }
+    c.bytes = (used + n) as u8
+    if glyph.cells > c.width as i64 {
+        c.width = 2
+        erase(g, p.y, x, x + 1)
+        p.x = x
+        p.wrap = false
+        place(g, c)
+    } else {
+        *prev = c
+        g.last = c
+    }
+    true
+}
+
+fn put(g: *Grid, s: *u8, n: i64) {
+    if s[0] >= 128 && extend(g, s, n) { return }
+    let glyph = tui.glyph(s, n)
+    let ink = &g.ink
+    var c = blank(if ink.reverse { ink.fg } else { ink.bg })
+    c.fg = (if ink.reverse { ink.bg } else { ink.fg }) as u32
+    if ink.faint { c.fg = ((c.fg & 0xfefefe) >> 1) + ((c.bg & 0xfefefe) >> 1) }
+    if ink.invisible { c.fg = c.bg }
+    c.bold = ink.bold
+    c.italic = ink.italic
+    c.underline = ink.underline
+    c.strike = ink.strike
+    if glyph.safe {
+        c.width = glyph.cells as u8
+        c.bytes = n as u8
+        copy_bytes(&c.text[0], s, n)
+    } else {
+        c.bytes = 1
+        c.text[0] = '?'
+    }
+    place(g, c)
+}
+
+include "vt.jhp"
+
+pub fn feed(g: *Grid, data: *u8, n: i64) {
+    var i = 0
+    while i < n { consume(g, data[i]); i += 1 }
+}

@@ -1,0 +1,350 @@
+import gui as ui
+import "grid.jhp" as grid
+import "pty.jhp" as pty
+import "keys.jhp" as keys
+import "view.jhp" as view
+import std.arena as mem
+import std.bytes { equal, ascii_digit, copy_bytes }
+import std.env
+import std.io { put, println }
+import libjihoop.linux *
+
+const COLS = 96
+const ROWS = 28
+const LIMIT = 2097152
+
+fn usage() -> *u8 {
+    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland or X11 terminal.\nUse -e or -- to run a program with its arguments.\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
+}
+
+struct App {
+    window: ui.Window, view: view.View, grid: grid.Grid, session: pty.Session
+    queue: *mem.Buffer, sent: i64, clipboard: *mem.Buffer
+    size: i64, scroll: i64, pressed: i64, dirty: bool
+}
+
+fn resize(app: *App) -> bool {
+    let w = &app.window
+    let g = &app.grid
+    let v = &app.view
+    let cols = (w.width - view.PAD_X * 2) / v.cw
+    let rows = (w.height - view.PAD_Y * 2) / v.ch
+    app.dirty = true
+    if cols == g.cols && rows == g.rows { return true }
+    v.selected = zeroed(view.Selection)
+    grid.resize(g, cols, rows)
+    pty.resize(app.session.fd, g.cols, g.rows)
+}
+
+fn scroll(app: *App, lines: i64) {
+    let p = &app.grid.page
+    let next = grid.clamp(p.offset + lines, 0, p.history)
+    if p.offset != next {
+        p.offset = next
+        view.drag(&app.view, &app.grid)
+        app.dirty = true
+    }
+}
+
+fn key(app: *App, code: i64, mods: i64) -> bool {
+    let g = &app.grid
+    let v = &app.view
+    if mods == ui.SHIFT && (code == ui.PAGE_UP || code == ui.PAGE_DOWN) {
+        let n = if g.rows > 1 { g.rows - 1 } else { 1 }
+        scroll(app, if code == ui.PAGE_UP { n } else { -n })
+        return true
+    }
+    if mods == (ui.CTRL | ui.SHIFT) && (code == 67 || code == 99) {
+        if v.selected.active {
+            app.clipboard.len = 0
+            if !view.copy_selection(v, g, app.clipboard) {
+                put(2, "jterm: selection exceeds the clipboard limit\n")
+            } else if app.clipboard.len != 0 && !ui.copy_text(&app.window, app.clipboard.data, app.clipboard.len) {
+                put(2, "jterm: clipboard unavailable\n")
+            }
+        }
+        return true
+    }
+    if (mods == (ui.CTRL | ui.SHIFT) && (code == 86 || code == 118)) || (mods == ui.SHIFT && code == ui.INSERT) {
+        ui.request_paste(&app.window)
+        scroll(app, -g.page.offset)
+        app.dirty = true
+        return true
+    }
+    if (mods & ui.CTRL) != 0 && (mods & (ui.ALT | ui.SUPER)) == 0 &&
+       (code == 43 || code == 61 || code == 45 || code == 48) {
+        let px = if code == 48 { app.size } else { v.regular.pixels + (if code == 45 { -1 } else { 1 }) }
+        view.set_size(v, grid.clamp(px, 9, 48))
+        return resize(app)
+    }
+    scroll(app, -g.page.offset)
+    if v.selected.active { app.dirty = true }
+    v.selected = zeroed(view.Selection)
+    keys.stroke(app.queue, code, mods, g.app_keys)
+    true
+}
+
+fn mouse(app: *App, button: i64, release: bool) {
+    let v = &app.view
+    keys.mouse(app.queue, app.grid.sgr_mouse, button, v.mouse_x, v.mouse_y, release, ui.modifiers(&app.window))
+}
+
+fn reporting(app: *App) -> bool {
+    app.grid.mouse != 0 && (ui.modifiers(&app.window) & ui.SHIFT) == 0
+}
+
+fn wheel(app: *App, dy: i64) {
+    let g = &app.grid
+    app.scroll = grid.clamp(app.scroll + dy, -25600, 25600)
+    while app.scroll >= 2560 || app.scroll <= -2560 {
+        let up = app.scroll < 0
+        app.scroll += if up { 2560 } else { -2560 }
+        if reporting(app) { mouse(app, if up { 64 } else { 65 }, false) }
+        else if g.alternate { keys.stroke(app.queue, if up { ui.UP } else { ui.DOWN }, 0, g.app_keys) }
+        else { scroll(app, if up { 3 } else { -3 }) }
+    }
+}
+
+fn event(app: *App, e: ui.Event) -> bool {
+    let v = &app.view
+    let g = &app.grid
+    match e {
+        ui.Stroke(code, mods) => { return key(app, code, mods) }
+        ui.Commit(data, bytes) => {
+            scroll(app, -g.page.offset)
+            v.selected = zeroed(view.Selection)
+            view.preedit(v, null, 0, 0, 0)
+            keys.commit(app.queue, data, bytes)
+            app.dirty = true
+        }
+        ui.Preedit(data, bytes, start, end) => {
+            if bytes > 0 { scroll(app, -g.page.offset) }
+            view.preedit(v, data, bytes, start, end)
+            app.dirty = true
+        }
+        ui.Clipboard(data, bytes) => {
+            if bytes > 0 && app.queue.len + bytes + 12 <= LIMIT {
+                keys.paste(app.queue, data, bytes, g.bracketed)
+            }
+        }
+        ui.Redraw => { return resize(app) }
+        ui.Focus(focused) => {
+            v.focused = focused
+            if !focused {
+                app.pressed = 0
+                v.selected.dragging = false
+                view.preedit(v, null, 0, 0, 0)
+            }
+            if g.focus { mem.append_string(app.queue, if focused { "\x1b[I" } else { "\x1b[O" }) }
+            app.dirty = true
+        }
+        ui.Scroll(_, dy) => { wheel(app, dy) }
+        ui.Click(x, y) => {
+            if y < view.PAD_Y && ui.begin_move(&app.window) { return true }
+            view.position(v, g, x, y)
+            if reporting(app) { app.pressed = 1; mouse(app, 0, false) }
+            else { view.start_selection(v, g); app.dirty = true }
+        }
+        ui.MouseButton(button, down, x, y) => {
+            view.position(v, g, x, y)
+            if down && reporting(app) {
+                app.pressed = button
+                mouse(app, button - 1, false)
+            } else if !down && app.pressed == button {
+                if g.mouse != 0 { mouse(app, button - 1, true) }
+                app.pressed = 0
+            }
+        }
+        ui.Motion(x, y) => {
+            let old_x = v.mouse_x
+            let old_y = v.mouse_y
+            view.position(v, g, x, y)
+            if reporting(app) && !v.selected.dragging && (old_x != v.mouse_x || old_y != v.mouse_y) &&
+               (g.mouse == 1003 || (g.mouse == 1002 && app.pressed != 0)) {
+                mouse(app, if app.pressed != 0 { 31 + app.pressed } else { 35 }, false)
+            } else if v.selected.dragging { view.drag(v, g); app.dirty = true }
+        }
+        ui.Release(x, y) => {
+            view.position(v, g, x, y)
+            if g.mouse != 0 && app.pressed == 1 { mouse(app, 0, true) }
+            else if v.selected.dragging {
+                view.drag(v, g)
+                v.selected.dragging = false
+                app.dirty = true
+            }
+            app.pressed = 0
+        }
+        _ => {}
+    }
+    true
+}
+
+// Limit the amount consumed per turn so sustained output cannot starve
+// keyboard or resize events. A short write stays queued for POLLOUT.
+fn drain(app: *App, data: *u8) -> i64 {
+    let g = &app.grid
+    let before = g.page.scrolls
+    let alt = g.alternate
+    var total = 0
+    var status = 1
+    while total < 65536 {
+        let n = os_read(app.session.fd, data, 16384)
+        if n == -4 { continue }
+        if n == -11 { break }
+        if n == 0 || n == -5 { status = 0; break }
+        if n < 0 { status = -1; break }
+        grid.feed(g, data, n)
+        app.dirty = true
+        total += n
+    }
+    if g.reply.len > 0 {
+        if app.queue.len + g.reply.len <= LIMIT { mem.append(app.queue, g.reply.data, g.reply.len) }
+        g.reply.len = 0
+    }
+    let s = &app.view.selected
+    if alt != g.alternate { *s = zeroed(view.Selection) }
+    else if s.active || s.dragging {
+        s.start_y -= g.page.scrolls - before
+        s.end_y -= g.page.scrolls - before
+        if s.start_y < -g.page.history || s.end_y < -g.page.history { *s = zeroed(view.Selection) }
+    }
+    status
+}
+
+fn flush(app: *App) -> bool {
+    let b = app.queue
+    while app.sent < b.len {
+        let n = os_write(app.session.fd, b.data + app.sent, b.len - app.sent)
+        if n == -4 { continue }
+        if n == -11 {
+            // Reclaim consumed bytes even if the reader never catches up.
+            if app.sent >= 65536 {
+                b.len -= app.sent
+                copy_bytes(b.data, b.data + app.sent, b.len)
+                app.sent = 0
+            }
+            return true
+        }
+        if n <= 0 { return false }
+        app.sent += n
+    }
+    b.len = 0
+    app.sent = 0
+    true
+}
+
+fn run(app: *App, a: *mem.Arena) -> bool {
+    let data = mem.alloc(a, 16384)
+    let w = &app.window
+    let g = &app.grid
+    let v = &app.view
+    var next_frame = 0
+    var alive = true
+    while alive {
+        var now = os_millis()
+        if app.dirty && now >= next_frame {
+            if !view.draw(w, v, g) { return false }
+            app.dirty = false
+            next_frame = now + 8
+        }
+        let queued = app.sent < app.queue.len
+        let mask = if queued { POLLIN | POLLOUT } else { POLLIN }
+        var timeout = if app.dirty { next_frame - now } else { -1 }
+        let session = &app.session
+        if session.pidfd < 0 {
+            if pty.exited(session) { return true }
+            if timeout < 0 || timeout > 500 { timeout = 500 }
+        }
+        var watches = [poll_fd(session.pidfd, POLLIN), poll_fd(session.fd, mask)]
+        let e = ui.poll_with_fds(w, timeout, &watches[0], 2)
+        match e {
+            ui.Quit => { return true }
+            ui.Failed => { return false }
+            ui.Wake(index, ready) => {
+                if index == 0 { return true }
+                if (ready & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0 {
+                    let result = drain(app, data)
+                    if result < 0 { return false }
+                    if result == 0 { alive = false }
+                }
+            }
+            _ => {
+                let start = app.queue.len
+                if !event(app, e) { return false }
+                if app.queue.len > LIMIT { app.queue.len = start }
+            }
+        }
+        if alive && app.queue.len > 0 && !flush(app) { return false }
+    }
+    true
+}
+
+fn error(message: *u8) -> i64 {
+    put(2, "jterm: ")
+    put(2, message)
+    put(2, "\n")
+    1
+}
+
+fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64) -> i64 {
+    let app = mem.alloc_one(App, a)
+    app.size = size
+    app.queue = mem.buffer(a)
+    app.clipboard = mem.buffer(a)
+    let v = &app.view
+    let w = &app.window
+    grid.init(&app.grid, a, COLS, ROWS)
+    if !pty.start(&app.session, args, entries, COLS, ROWS) { return error("could not open a pseudo-terminal") }
+    let width = view.cell_width(size) * COLS + view.PAD_X * 2
+    let height = view.cell_height(size) * ROWS + view.PAD_Y * 2
+    var rc = 0
+    if !ui.open(w, "jterm", width, height, entries) { rc = error("could not open a Wayland or X11 window with Vulkan") }
+    else if !ui.enable_keyboard(w) { rc = error("could not load the keyboard layout (libxkbcommon.so.0)") }
+    else if !view.fonts(w, v, a, entries, size) { rc = error("could not load fonts. Check JIHOOP_GUI_ASSETS and JTERM_FONT") }
+    else if !ui.minimum(w, 220, 130) || !resize(app) { rc = error("could not initialize the terminal dimensions") }
+    else {
+        // A desktop without an input method still provides normal key strokes.
+        ui.enable_text_input(w, entries, ui.TerminalText)
+        rc = pty.launch(&app.session)
+        if rc != 0 {
+            put(2, "jterm: ")
+            put(2, args[0])
+            put(2, if rc == 127 { ": command not found\n" } else { ": cannot execute\n" })
+        } else if !run(app, a) { rc = error("display or terminal I/O failed") }
+    }
+    let status = pty.finish(&app.session)
+    ui.close(w)
+    if rc == 0 { status } else { rc }
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let entries = argv + argc + 1
+    var shell = env.get(entries, "SHELL")
+    if shell == null || shell[0] == 0 { shell = "/bin/sh" }
+    var defaults: [2]*u8 = [shell, null]
+    var args = &defaults[0]
+    var size = view.DEFAULT_SIZE
+    var i = 1
+    while i < argc {
+        let arg = argv[i]
+        if equal(arg, "--help") || equal(arg, "-h") { put(1, usage()); return 0 }
+        if equal(arg, "--version") { println("jterm 0.1.0"); return 0 }
+        if (equal(arg, "-e") || equal(arg, "--")) && i + 1 < argc {
+            args = argv + i + 1
+            break
+        }
+        if equal(arg, "--font-size") && i + 1 < argc {
+            i += 1
+            let value = argv[i]
+            size = 0
+            var j = 0
+            while ascii_digit(value[j]) && j < 2 { size = size * 10 + value[j] as i64 - 48; j += 1 }
+            if value[j] != 0 || size < 9 || size > 48 { put(2, usage()); return 2 }
+        } else { put(2, usage()); return 2 }
+        i += 1
+    }
+    let a = mem.arena()
+    let rc = terminal(a, args, entries, size)
+    mem.release(a)
+    rc
+}

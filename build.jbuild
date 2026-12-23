@@ -1,0 +1,86 @@
+group pty "Linux terminal sessions" {
+    matrix "-O0" "-O3"
+    each { native "tests/pty.jhp" "${source}" "${variant}" expect }
+    case command "Run an executable from PATH on a controlling terminal with the final size and literal arguments" "command"
+    case hangup "Keep a child's exit status when it closes its tty just before exiting" "hangup"
+    case failures "Distinguish missing and non-executable commands and cancel setup before exec" "failures"
+}
+
+group grid "VT decoding, screen state and Unicode cells" {
+    matrix "-O0" "-O3"
+    each { native "tests/grid.jhp" "${source}" "${variant}" expect }
+    case unicode "Keep two-cell Hangul, marks and joined emoji intact across byte boundaries" "unicode"
+    case color "Interpret ANSI, indexed, RGB and inverse styles across fragments" "color"
+    case history "Follow the cursor through resizing, wrapping and scrollback rollover" "history"
+    case reflow "Narrow and widen wrapped lines without splitting Hangul or losing the saved cursor" "reflow"
+    case alternate "Restore the prompt, colors and history after an alternate-screen session" "alternate"
+    case editing "Preserve wide cells and neighbouring rows during line and character edits" "editing"
+    case control "Reply to size and cursor queries and ignore control strings and bad input" "control"
+    case streams "Bound coordinates, wide-cell tails and history under interleaved control sequences" "streams"
+}
+
+group compile "Linux cross-builds" optional {
+    test linux "Build jterm for both Jihoop Linux targets" {
+        exec "${jihoop}" "build" "--offline" "-O3" "--target" "x86_64" "-o" "${tmp}/jterm-x86_64"
+        exec "${jihoop}" "build" "--offline" "-O3" "--target" "aarch64" "-o" "${tmp}/jterm-aarch64"
+    }
+}
+
+group display "Show a short session on the current desktop" optional {
+    before { needs build }
+    test wayland "Open a Wayland window with its XKB map and return the command's status" {
+        env "JIHOOP_GUI_BACKEND" "wayland"
+        run "-e" "sh" "-c" "echo 'jterm   안녕하세요'; sleep 0.35; exit 23" status 23 timeout 15
+    }
+    test x11 "Open an X11 window with its server layout and return the command's status" {
+        env "JIHOOP_GUI_BACKEND" "x11"
+        run "-e" "sh" "-c" "echo 'jterm   안녕하세요'; sleep 0.35; exit 23" status 23 timeout 15
+    }
+}
+
+fixture desktop {
+    needs build
+    env "HOME" "${tmp}"
+    env "XDG_CONFIG_HOME" "${tmp}/config"
+    env "XDG_CACHE_HOME" "${tmp}/cache"
+    env "XDG_DATA_HOME" "${tmp}/data"
+    env "XDG_RUNTIME_DIR" "${tmp}/run"
+    env "GSETTINGS_BACKEND" "memory"
+    env "DBUS_SYSTEM_BUS_ADDRESS" "unix:path=${tmp}/no-system-bus"
+    unset "IBUS_ADDRESS"
+    unset "WAYLAND_DISPLAY"
+    unset "WAYLAND_SOCKET"
+    env "JTERM_BIN" "${bin}"
+    cwd "${tmp}"
+    exec "mkdir" "-m" "700" "${tmp}/run"
+    unset "DISPLAY"
+    unset "XAUTHORITY"
+    unset "JIHOOP_GUI_SHM"
+}
+
+include "tests/interaction.jtest"
+
+group keys "Desktop input and application byte streams" {
+    matrix "-O0" "-O3"
+    each { native "tests/keys.jhp" "${source}" "${variant}" expect }
+    case encoding "Round-trip modified navigation and editing keys through the tui decoder" "encoding"
+    case composition "Leave layout switching to the desktop and send only committed UTF-8 to the shell" "composition"
+    case clipboard "Join soft wraps, keep explicit breaks and filter embedded control characters" "clipboard"
+    case mouse "Report one-based SGR positions and enforce the legacy mouse coordinate limit" "mouse"
+}
+
+group cli "Command line and startup errors" {
+    test help "Explain shell selection and direct command execution without opening a window" {
+        run "--help" contains "[-e PROGRAM" stderr ""
+    }
+    test version "Print the package version" {
+        run "--version" stdout "jterm 0.1.0\n" stderr ""
+    }
+    test program "Reject a missing program" { run "-e" status 2 diagnostic "Usage" }
+    test size "Reject a font size outside the supported range" { run "--font-size" "49" status 2 diagnostic "Usage" }
+    test startup "Cancel the pending command if window creation fails" {
+        env "JIHOOP_GUI_BACKEND" "unavailable"
+        run "-e" "touch" "${tmp}/ran" status 1 diagnostic "could not open"
+        exec "test" "!" "-f" "${tmp}/ran"
+    }
+}

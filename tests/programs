@@ -1,0 +1,20 @@
+. "$JBUILD_ROOT/testing/window"
+open_window -e "$JSH_BIN" --private --no-config
+send_line '"$TUI_BIN"'
+wait_program tui
+sleep 0.2
+xdotool key Right Left q
+send_line '"$JPM_BIN"'
+wait_program jpm
+sleep 0.3
+xdotool key Down Up l q
+sleep 0.15
+send_line 'vi -u NONE -i NONE edited'
+sleep 0.3
+type_text 'ijterm'
+xdotool key Escape
+send_line ':wq'
+wait_file edited
+send_line 'echo restored >done'
+wait_file done
+close_window

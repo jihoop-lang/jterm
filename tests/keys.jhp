@@ -1,0 +1,98 @@
+import gui as ui
+import tui
+import "../src/keys.jhp" as keys
+import "../src/view.jhp" as view
+import "../src/grid.jhp" as grid
+import std.arena as mem
+import std.bytes { equal, length }
+
+fn roundtrip(buf: *mem.Buffer, code: i64, mods: i64, application: bool, expected: i64, flags: i64) -> bool {
+    buf.len = 0
+    keys.stroke(buf, code, mods, application)
+    var d = zeroed(tui.Decoder)
+    var k = zeroed(tui.Key)
+    let used = tui.decode(&d, buf.data, buf.len, true, &k)
+    used > 0 && used == buf.len && k.code == expected && k.mods == flags
+}
+
+pub fn encoding() -> i64 {
+    let b = mem.buffer(mem.arena())
+    if !roundtrip(b, 99, ui.CTRL, false, 99, tui.CTRL) ||
+       !roundtrip(b, 32, ui.CTRL, false, 32, tui.CTRL) ||
+       !roundtrip(b, 9, ui.SHIFT, false, tui.TAB, tui.SHIFT) ||
+       !roundtrip(b, 8, 0, false, tui.BACKSPACE, 0) ||
+       !roundtrip(b, 27, 0, false, tui.ESCAPE, 0) { return 1 }
+    if !roundtrip(b, ui.UP, 0, true, tui.UP, 0) || !equal(mem.as_c_string(b), "\x1bOA") { return 2 }
+    if !roundtrip(b, ui.LEFT, ui.ALT | ui.CTRL, false, tui.LEFT, tui.ALT | tui.CTRL) ||
+       !roundtrip(b, ui.DELETE, ui.SHIFT, true, tui.DELETE, tui.SHIFT) ||
+       !roundtrip(b, 0x1f407, ui.ALT, false, 0x1f407, tui.ALT) { return 3 }
+    var i = 0
+    while i < 12 {
+        if !roundtrip(b, ui.F1 + i, 0, false, tui.F1 + i, 0) ||
+           !roundtrip(b, ui.F1 + i, ui.CTRL, true, tui.F1 + i, tui.CTRL) { return 4 }
+        i += 1
+    }
+    0
+}
+
+pub fn composition() -> i64 {
+    let b = mem.buffer(mem.arena())
+    // When the system doesn't handle Shift+Space, it remains a space.
+    keys.stroke(b, 32, ui.SHIFT, false)
+    keys.stroke(b, ui.HANGUL, 0, false)
+    let input = "gksrmf"
+    var i = 0
+    while i < 6 { keys.stroke(b, input[i], 0, false); i += 1 }
+    if !equal(mem.as_c_string(b), " gksrmf") { return 1 }
+    b.len = 0
+    keys.commit(b, "한글", 6)
+    keys.commit(b, "é", 3)
+    keys.commit(b, "\x1b\x01", 2)
+    keys.stroke(b, 13, 0, false)
+    if !equal(mem.as_c_string(b), "한글é\r") { return 2 }
+    0
+}
+
+pub fn clipboard() -> i64 {
+    let a = mem.arena()
+    let b = mem.buffer(a)
+    var g = zeroed(grid.Grid)
+    var v = zeroed(view.View)
+    grid.init(&g, a, 4, 3)
+    let text = "abc한글\r\nxyz"
+    grid.feed(&g, text, length(text))
+    v.selected = view.Selection { active: true, dragging: false, start_x: 3, start_y: 2, end_x: 0, end_y: 0 }
+    if !view.copy_selection(&v, &g, b) { return 4 }
+    if !equal(mem.as_c_string(b), "abc한글\nxyz") { return 1 }
+    b.len = 0
+    v.selected.start_x = 1
+    v.selected.start_y = 1
+    v.selected.end_y = 1
+    v.selected.end_x = 3
+    if !view.copy_selection(&v, &g, b) { return 5 }
+    if !equal(mem.as_c_string(b), "한글") { return 2 }
+    let clip = "가\r\nb\tc\x1b[201~\x03"
+    b.len = 0
+    keys.paste(b, clip, length(clip), true)
+    if !equal(mem.as_c_string(b), "\x1b[200~가\rb\tc[201~\x1b[201~") { return 3 }
+    let mixed = "한\x9b\xc2\x9b글\xff"
+    b.len = 0
+    keys.paste(b, mixed, length(mixed), false)
+    if !equal(mem.as_c_string(b), "한글") { return 7 }
+    b.len = 0
+    mem.append(b, mem.alloc(a, ui.CLIPBOARD_LIMIT), ui.CLIPBOARD_LIMIT)
+    if view.copy_selection(&v, &g, b) || b.len != 0 { return 6 }
+    0
+}
+
+pub fn mouse() -> i64 {
+    let b = mem.buffer(mem.arena())
+    keys.mouse(b, true, 0, 0, 1, false, ui.CTRL)
+    keys.mouse(b, true, 0, 255, 255, true, 0)
+    if !equal(mem.as_c_string(b), "\x1b[<16;1;2M\x1b[<0;256;256m") { return 1 }
+    b.len = 0
+    keys.mouse(b, false, 0, 222, 0, true, 0)
+    keys.mouse(b, false, 0, 223, 0, true, 0)
+    if b.len != 6 || b.data[3] != 35 || b.data[4] != 255 || b.data[5] != 33 { return 2 }
+    0
+}

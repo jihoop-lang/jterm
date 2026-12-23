@@ -1,0 +1,90 @@
+// Repack logical lines on the main screen. Rotate a second ring into use
+// so a wider or narrower result can never overwrite unread scrollback.
+struct Pen { x: i64, y: i64, wrap: bool }
+struct Flow { lines: *Row, cols: i64, x: i64, y: i64 }
+
+fn fresh(f: *Flow) {
+    let r = f.lines + (f.y % LINES)
+    r.wrapped = false
+    clear_line(r, 0, f.cols, BG)
+}
+
+fn next_row(f: *Flow, wrapped: bool) {
+    f.lines[f.y % LINES].wrapped = wrapped
+    f.x = 0
+    f.y += 1
+    fresh(f)
+}
+
+fn point(f: *Flow) -> Pen {
+    Pen { x: clamp(f.x, 0, f.cols - 1), y: f.y, wrap: f.x >= f.cols }
+}
+
+fn extent(r: *Row, cols: i64) -> i64 {
+    var n = cols
+    while n > 0 {
+        let c = &r.cells[n - 1]
+        if c.width == 0 || c.bytes != 0 || c.bg as i64 != BG { break }
+        n -= 1
+    }
+    n
+}
+
+fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows: i64) {
+    var f = Flow { lines: *spare, cols: cols, x: 0, y: 0 }
+    var cursor = zeroed(Pen)
+    var saved = zeroed(Pen)
+    var anchor = 0
+    var screen = 0
+    var last = old_rows - 1
+    while last > p.y && last > p.saved.y && extent(row(p, last), old_cols) == 0 { last -= 1 }
+    fresh(&f)
+    var y = -p.history
+    while y <= last {
+        if y == -p.offset { anchor = f.y }
+        if y == 0 { screen = f.y }
+        let old = row(p, y)
+        var end = extent(old, old_cols)
+        if y == p.y && end < p.x { end = p.x }
+        if y == p.saved.y && end < p.saved.x { end = p.saved.x }
+        var x = 0
+        while x < end {
+            let cell = &old.cells[x]
+            let width = if cell.width == 2 { 2 } else { 1 }
+            if f.x + width > cols { next_row(&f, true) }
+            let r = f.lines + (f.y % LINES)
+            r.cells[f.x] = *cell
+            if width == 2 { r.cells[f.x + 1] = old.cells[x + 1] }
+            let here = point(&f)
+            f.x += width
+            if y == p.y && p.x >= x && p.x < x + width {
+                cursor = if p.wrap { point(&f) } else { here }
+            }
+            if y == p.saved.y && p.saved.x >= x && p.saved.x < x + width {
+                saved = if p.saved.wrap { point(&f) } else { here }
+            }
+            x += width
+        }
+        if y == p.y && p.x >= end { cursor = point(&f) }
+        if y == p.saved.y && p.saved.x >= end { saved = point(&f) }
+        if y < last && !old.wrapped { next_row(&f, false) }
+        y += 1
+    }
+    let first = clamp(f.y + 1 - rows, 0, f.y)
+    if rows > old_rows { screen = clamp(screen - (rows - old_rows), 0, screen) }
+    var top = clamp(screen, first, f.y)
+    if top > cursor.y && cursor.y + LINES > f.y { top = cursor.y }
+    while f.y < top + rows - 1 { next_row(&f, false) }
+    *spare = p.lines
+    p.lines = f.lines
+    p.top = top % LINES
+    let oldest = clamp(f.y + 1 - LINES, 0, f.y)
+    p.history = clamp(top - oldest, 0, LINES - rows)
+    if p.offset > 0 { p.offset = clamp(top - anchor, 0, p.history) }
+    p.x = cursor.x
+    p.y = clamp(cursor.y - top, 0, rows - 1)
+    p.wrap = cursor.wrap
+    p.saved.x = saved.x
+    p.saved.y = clamp(saved.y - top, 0, rows - 1)
+    p.saved.wrap = saved.wrap
+}

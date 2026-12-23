@@ -1,0 +1,71 @@
+. "$JBUILD_ROOT/testing/input-method"
+start_fcitx() {
+    fcitx5 -D -k --disable=wayland,waylandim,ibusfrontend,notifications,classicui,tray >ime.log 2>&1 &
+    daemon=$!
+    n=0
+    until fcitx5-remote --check -n >/dev/null 2>&1; do
+        kill -0 "$daemon"
+        n=$((n+1))
+        if [ "$n" -gt 100 ]; then exit 1; fi
+        sleep 0.04
+    done
+}
+
+frame() {
+    xwd -id "$id" -silent -out "$1.xwd"
+    magick "$1.xwd" -depth 8 "rgb:$1.rgb"
+}
+
+case "$1" in
+    fcitx|restart)
+        # With no module variables, discover the input method from X11.
+        if [ "$1" = fcitx ]; then export XMODIFIERS=@im=fcitx; fi
+        fcitx_config
+        start_fcitx
+        trigger=ctrl+j
+        ;;
+    ibus)
+        export XMODIFIERS=@im=ibus IBUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/ibus"
+        ibus-daemon --panel=disable -o 4000 --emoji-extension=disable --address="$IBUS_ADDRESS" >ime.log 2>&1 &
+        daemon=$!
+        trigger=shift+space
+        n=0
+        until [ -S "$XDG_RUNTIME_DIR/ibus" ]; do
+            kill -0 "$daemon"
+            n=$((n+1))
+            if [ "$n" -gt 100 ]; then exit 1; fi
+            sleep 0.04
+        done
+        ;;
+    *) exit 2 ;;
+esac
+read_input
+open_window -e sh -c "$stty_reader"
+wait_file ready
+if [ "$1" = ibus ]; then ibus engine hangul; fi
+sleep 0.3
+if [ "$1" = restart ]; then
+    frame initial
+    xdotool key "$trigger"
+    type_text 'gks'
+    sleep 0.2
+    test ! -s result
+    frame composing
+    if cmp -s initial.rgb composing.rgb; then exit 1; fi
+    kill "$daemon"
+    wait "$daemon" || true
+    daemon=
+    sleep 0.2
+    frame stopped
+    cmp initial.rgb stopped.rgb
+    send_line 'gksrmf'
+    wait_file result
+    start_fcitx
+    sleep 0.4
+    xdotool key "$trigger"
+    send_line 'gksrmf'
+    wait "$app"
+    app=
+    exit 0
+fi
+check_input

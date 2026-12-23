@@ -1,0 +1,68 @@
+# Run this fixture only on a private display and dbus-run-session from jbuild.
+. "$JBUILD_ROOT/testing/window"
+: "$DBUS_SESSION_BUS_ADDRESS" "$XDG_RUNTIME_DIR"
+unset SESSION_MANAGER XDG_SESSION_ID XDG_CURRENT_DESKTOP KDE_FULL_SESSION
+export XDG_STATE_HOME="$JBUILD_TMP/state"
+daemon=
+cleanup_input() {
+    rc=$?
+    cleanup_window
+    if [ -n "$daemon" ]; then
+        kill "$daemon" 2>/dev/null || true
+        wait "$daemon" || true
+    fi
+    if [ "$rc" != 0 ]; then
+        if [ -f result ]; then od -tx1 -c result >&2; fi
+        if [ -f ime.log ]; then tail -40 ime.log >&2; fi
+    fi
+}
+trap cleanup_input EXIT
+
+fcitx_config() {
+    mkdir -p "$XDG_CONFIG_HOME/fcitx5"
+    cat >"$XDG_CONFIG_HOME/fcitx5/profile" <<'PROFILE'
+[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=hangul
+
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+
+[Groups/0/Items/1]
+Name=hangul
+Layout=
+
+[GroupOrder]
+0=Default
+PROFILE
+    cat >"$XDG_CONFIG_HOME/fcitx5/config" <<'CONFIG'
+[Hotkey/TriggerKeys]
+0=Control+J
+CONFIG
+}
+
+read_input() {
+    # Keep the slave in noncanonical mode so the test can observe exactly
+    # which bytes have reached the PTY before the second syllable commits.
+    stty_reader='stty -echo -icanon; echo ready >ready; exec dd bs=1 count=14 status=none of=result'
+}
+
+check_input() {
+    xdotool key "$trigger"
+    sleep 0.15
+    type_text 'gksrma'
+    xdotool key BackSpace
+    type_text 'f'
+    wait_file result
+    sleep 0.15
+    test "$(cat result)" = "한"
+    xdotool key Return
+    sleep 0.1
+    xdotool key "$trigger"
+    sleep 0.1
+    send_line 'gksrmf'
+    wait "$app"
+    app=
+}

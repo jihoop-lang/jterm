@@ -1,0 +1,65 @@
+import "../src/pty.jhp" as pty
+import libjihoop.linux *
+import std.bytes { length, equal }
+import std.terminal
+
+fn received(fd: i64, expected: *u8) -> bool {
+    var data = zeroed([1024]u8)
+    var used = 0
+    while used < 1023 {
+        if os_wait_fd(fd, POLLIN, 2500) <= 0 { return false }
+        let n = os_read(fd, &data[used], 1023 - used)
+        if n == -5 || n == 0 { break }
+        if n == -4 || n == -11 { continue }
+        if n < 0 { return false }
+        used += n
+    }
+    used == length(expected) && equal(&data[0], expected)
+}
+
+pub fn command() -> i64 {
+    var vars: [6]*u8 = ["PATH=/absent:/bin", "TERM=dumb", "LINES=42", "COLORTERM=x", "NAME=ok", null]
+    var args: [7]*u8 = ["sh", "-c", "test -t 0 && test -t 1 && test -t 2 && test -c /dev/tty || exit 45\nif test \"$LINES\" = 42; then exit 46; fi; stty size; printf '%s|%s|%s|%s|%s' \"$1\" \"$2\" \"$TERM\" \"$COLORTERM\" \"$NAME\"; exit 23", "probe", "한 글 $HOME", "", null]
+    var p = zeroed(pty.Session)
+    if !pty.start(&p, &args[0], &vars[0], 80, 24) { return 1 }
+    var win = zeroed(terminal.Size)
+    let ok = !pty.resize(p.fd, 65536, 2) && pty.resize(p.fd, 91, 37) &&
+             terminal.size(p.fd, &win) == 0 && win.cols == 91 && win.rows == 37 &&
+             pty.launch(&p) == 0 && received(p.fd, "37 91\r\n한 글 $HOME||xterm-256color|truecolor|ok")
+    let result = pty.finish(&p)
+    if !ok { return 2 }
+    if result != 23 || p.pid != 0 { return 3 }
+    0
+}
+
+pub fn hangup() -> i64 {
+    var args: [4]*u8 = ["sh", "-c", "exec </dev/null >/dev/null 2>&1; sleep 0.02; exit 37", null]
+    var vars: [2]*u8 = ["PATH=/bin", null]
+    var p = zeroed(pty.Session)
+    if !pty.start(&p, &args[0], &vars[0], 80, 24) { return 1 }
+    let ok = pty.launch(&p) == 0 && received(p.fd, "")
+    let result = pty.finish(&p)
+    if !ok { return 2 }
+    if result != 37 { return 3 }
+    0
+}
+
+fn failed(name: *u8, expected: i64) -> bool {
+    var args: [2]*u8 = [name, null]
+    var vars = zeroed([1]*u8)
+    var p = zeroed(pty.Session)
+    if !pty.start(&p, &args[0], &vars[0], 20, 10) { return false }
+    let code = pty.launch(&p)
+    pty.finish(&p) == expected && code == expected
+}
+
+pub fn failures() -> i64 {
+    if !failed("jterm-missing-command-34791", 127) { return 1 }
+    if !failed("/bin", 126) { return 2 }
+    var p = zeroed(pty.Session)
+    var args: [2]*u8 = ["/bin/true", null]
+    var vars = zeroed([1]*u8)
+    if !pty.start(&p, &args[0], &vars[0], 2, 1) { return 3 }
+    if pty.finish(&p) == 0 { return 4 }
+    0
+}

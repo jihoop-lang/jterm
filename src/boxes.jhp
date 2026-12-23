@@ -1,0 +1,67 @@
+// Font line spacing leaves gaps between successive box and block glyphs.
+// These shapes instead meet at the exact edges of neighbouring cells.
+import gui as ui
+
+pub fn supported(cp: i64) -> bool {
+    (cp >= 0x2500 && cp <= 0x2503) || (cp >= 0x250c && cp <= 0x254b) ||
+    (cp >= 0x256d && cp <= 0x2570) || (cp >= 0x2580 && cp <= 0x2590) ||
+    cp == 0x2594 || cp == 0x2595
+}
+
+fn block(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
+    var b = r
+    if cp == 0x2580 { b.height = r.height / 2 }
+    else if cp == 0x2594 { b.height = (r.height + 4) / 8 }
+    else if cp == 0x2595 { b.width = (r.width + 4) / 8; b.x += r.width - b.width }
+    else if cp <= 0x2588 {
+        b.height = (r.height * (cp - 0x2580) + 4) / 8
+        b.y += r.height - b.height
+    } else if cp == 0x2590 {
+        b.x += (r.width + 1) / 2
+        b.width = r.width / 2
+    } else { b.width = (r.width * (0x2590 - cp) + 4) / 8 }
+    ui.fill(w, b, color)
+}
+
+fn corner(w: *ui.Window, r: ui.Rect, cp: i64, weight: i64, color: i64) -> bool {
+    let right = cp == 0x256d || cp == 0x2570
+    let down = cp == 0x256d || cp == 0x256e
+    var x = r.x + (r.width - weight) / 2
+    var y = r.y + (r.height - weight) / 2
+    if !right { x -= 2 * r.width - weight }
+    if !down { y -= 2 * r.height - weight }
+    let b = ui.rect(x, y, 2 * r.width, 2 * r.height)
+    if !ui.clip(w, r) { return false }
+    let ok = ui.stroke(w, b, r.width / 2, weight as f32, color)
+    ui.unclip(w) && ok
+}
+
+pub fn draw(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
+    if cp >= 0x2580 { return block(w, r, cp, color) }
+    let weight = (r.width + 7) / 9
+    if cp >= 0x256d { return corner(w, r, cp, weight, color) }
+    let horizontal = cp == 0x2500 || cp == 0x2501
+    let vertical = cp == 0x2502 || cp == 0x2503
+    let heavy = cp == 0x2501 || cp == 0x2503 || cp == 0x250f || cp == 0x2513 ||
+                cp == 0x2517 || cp == 0x251b || cp == 0x2523 || cp == 0x252b ||
+                cp == 0x2533 || cp == 0x253b || cp == 0x254b
+    let n = if heavy { weight * 2 } else { weight }
+    let x = r.x + (r.width - n) / 2
+    let y = r.y + (r.height - n) / 2
+    let left = horizontal || (cp >= 0x2510 && cp <= 0x2513) || (cp >= 0x2518 && cp <= 0x251b) || cp >= 0x2524
+    let right = horizontal || (cp >= 0x250c && cp <= 0x250f) || (cp >= 0x2514 && cp <= 0x2517) ||
+                (cp >= 0x251c && cp <= 0x2523) || cp >= 0x252c
+    let up = vertical || (cp >= 0x2514 && cp <= 0x252b) || cp >= 0x2534
+    let down = vertical || (cp >= 0x250c && cp <= 0x2513) || (cp >= 0x251c && cp <= 0x2533) || cp >= 0x253c
+    if left || right {
+        let a = if left { r.x } else { x }
+        let b = if right { r.x + r.width } else { x + n }
+        if !ui.fill(w, ui.rect(a, y, b - a, n), color) { return false }
+    }
+    if up || down {
+        let a = if up { r.y } else { y }
+        let b = if down { r.y + r.height } else { y + n }
+        if !ui.fill(w, ui.rect(x, a, n, b - a), color) { return false }
+    }
+    true
+}

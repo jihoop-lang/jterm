@@ -1,0 +1,18 @@
+. "$JBUILD_ROOT/testing/window"
+open_window -e "$JSH_BIN" --private --no-config
+type_text 'echo'
+xdotool key shift+space
+send_line 'gksrmf! >>result'
+wait_file result
+xdotool key Up Return
+xdotool windowsize --sync "$id" 772 490
+sleep 0.12
+send_line 'stty size >dimensions'
+wait_file dimensions
+send_line 'sleep 20'
+sleep 0.15
+xdotool key ctrl+c
+send_line 'jbuild build'
+send_line './out/demo >done'
+wait_file done
+close_window

@@ -1,0 +1,11 @@
+. "$JBUILD_ROOT/testing/window"
+open_window -e python3 "$JBUILD_ROOT/testing/mouse.py"
+wait_file ready
+xdotool mousemove --window "$id" 36 40 click 2 keydown ctrl click 3 keyup ctrl
+xdotool mousemove --window "$id" 16 17 mousedown 1 mousemove --window "$id" 46 18 mouseup 1
+xdotool click 4
+# Shift lets the user select text without sending more events to the app.
+xdotool keydown shift mousedown 1 mousemove --window "$id" 96 18 mouseup 1 keyup shift
+type_text '!'
+wait "$app"
+app=

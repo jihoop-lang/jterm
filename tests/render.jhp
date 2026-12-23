@@ -1,0 +1,76 @@
+import gui as ui
+import std.arena as mem
+import std.bytes { length }
+import "../src/grid.jhp" as grid
+import "../src/view.jhp" as view
+
+fn pixel(w: *ui.Window, x: i64, y: i64) -> i64 {
+    let p = ui.read_pixels(w) as *u32
+    if p == null { return -1 }
+    p[y * w.pixels_w + x] as i64 & 0xffffff
+}
+
+fn visible(w: *ui.Window, x: i64, y: i64, width: i64, height: i64) -> i64 {
+    var n = 0
+    var row = y
+    while row < y + height {
+        var col = x
+        while col < x + width {
+            if pixel(w, col, row) != grid.BG { n += 1 }
+            col += 1
+        }
+        row += 1
+    }
+    n
+}
+
+fn send(g: *grid.Grid, text: *u8) { grid.feed(g, text, length(text)) }
+
+fn check(w: *ui.Window, a: *mem.Arena, v: *view.View, g: *grid.Grid) -> i64 {
+    let x = view.PAD_X
+    let y = view.PAD_Y
+    let cw = v.cw
+    let ch = v.ch
+    grid.init(g, a, 16, 6)
+    send(g, "한\x1b[48;2;35;102;164m \x1b[0m")
+    if !view.draw(w, v, g) { return 3 }
+    if visible(w, x, y, cw * 2, ch) < 30 || pixel(w, x + cw * 2, y) != 0x2366a4 ||
+       pixel(w, x + cw * 3, y) != 0x8ce3c7 || pixel(w, x + cw * 4, y) != grid.BG { return 4 }
+    send(g, "\x1b[?25l\x1b[2;1H╭──╮\r\n│  │\r\n╰──╯")
+    if !view.draw(w, v, g) { return 5 }
+    if pixel(w, x + cw * 3, y) != grid.BG { return 6 }
+    var i = 0
+    while i < ch {
+        if pixel(w, x + (cw - 1) / 2, y + ch * 2 + i) != grid.FG { return 7 }
+        i += 1
+    }
+    i = 0
+    while i < cw * 2 {
+        if pixel(w, x + cw + i, y + ch + (ch - 1) / 2) != grid.FG { return 8 }
+        i += 1
+    }
+    send(g, "\x1b[?25h\x1b[6;1H")
+    view.preedit(v, "한글", 6, 3, 6)
+    if !view.draw(w, v, g) || pixel(w, x, y + ch * 5) != 0x23453f ||
+       pixel(w, x + cw * 2, y + ch * 5) != 0x314d71 || grid.at(g, 0, 5).bytes != 0 { return 9 }
+    send(g, "\x1b[6;16H")
+    view.preedit(v, "A한글", 7, 7, 7)
+    if !view.draw(w, v, g) || pixel(w, x + 11 * cw, y + ch * 5) != 0x23453f ||
+       pixel(w, x + 16 * cw - 1, y + ch * 5 + 5) != 0x8ce3c7 { return 12 }
+    view.preedit(v, null, 0, 0, 0)
+    if !ui.resize_offscreen(w, 220, 170, 180) || !view.draw(w, v, g) { return 10 }
+    if pixel(w, (x + cw * 2 + 1) * 3 / 2, (y + 1) * 3 / 2) != 0x2366a4 { return 11 }
+    0
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var w = zeroed(ui.Window)
+    if !ui.offscreen(&w, 220, 170) { return 1 }
+    let a = mem.arena()
+    var v = zeroed(view.View)
+    var g = zeroed(grid.Grid)
+    let result = if view.fonts(&w, &v, a, argv + argc + 1, view.DEFAULT_SIZE) { check(&w, a, &v, &g) } else { 2 }
+    ui.close(&w)
+    mem.release(a)
+    result
+}

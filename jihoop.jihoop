@@ -1,0 +1,6 @@
+package "jterm" {
+    version "0.1.0"
+    entry "src/main.jhp"
+}
+dep gui path "../gui"
+dep tui path "../tui"

@@ -1,0 +1,17 @@
+# Mark the first and last columns of every row using the actual PTY size.
+set -eu
+name=$1
+draw() {
+    set -- $(stty size)
+    printf "\033[?25l\033[2J\033[H"
+    i=1
+    while [ "$i" -le "$1" ]; do
+        printf "\033[%d;1H\033[48;5;%dm%02d   jterm   한글   %s rows   %s columns\033[0m\033[%d;%dH+" \
+            "$i" "$((16+i))" "$i" "$1" "$2" "$i" "$2"
+        i=$((i+1))
+    done
+    echo "$1 $2" >>"$name.sizes"
+}
+trap draw WINCH
+draw
+while [ ! -e "$name.exit" ]; do sleep 0.04; done
