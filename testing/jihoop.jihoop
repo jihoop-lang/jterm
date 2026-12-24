@@ -1,6 +1,4 @@
 package "jterm-tests" {
     entry "kwin-keys.jhps"
 }
-// Script 0.1 ships an older core. Use the workspace kernel peer check.
-dep core path "../../jihoop"
 dep jway path "../../jway"

@@ -116,7 +116,7 @@ group cli "Command line and startup errors" {
         run "--help" contains "[-e PROGRAM" stderr ""
     }
     test version "Print the package version" {
-        run "--version" stdout "jterm 0.4.0\n" stderr ""
+        run "--version" stdout "jterm 0.4.1\n" stderr ""
     }
     test program "Reject a missing program" { run "-e" status 2 diagnostic "Usage" }
     test size "Reject a font size outside the supported range" { run "--font-size" "49" status 2 diagnostic "Usage" }

@@ -1,0 +1,26 @@
+name: Test jterm
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jihoop-lang/jbuild@981f6fdf2502754bd3dd02288aada7c504cf0e4f # jbuild 0.2.0
+      - run: jihoop fetch
+      - run: jbuild test
+      - run: jbuild test compile/linux

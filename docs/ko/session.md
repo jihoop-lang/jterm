@@ -8,14 +8,14 @@ jbuild에 선택한 커밋의 빌드를 요청합니다. 두 방식 모두
 포함합니다. jterm 설치에는 jway 저장소나 화면 테스트가 필요 없습니다.
 
 ```sh
-jpm install jterm --tag v0.4.0
+jpm install jterm --tag v0.4.1
 jterm
 ```
 
 설치할 때 `--tag`를 생략하면 `jpm update jterm`으로 기본 브랜치를 따라갑니다.
 릴리스만 받으려면 `--binary`를,
-직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에 필요한 `std.socket_stream`은
-Jihoop 0.14.1과 jpm 설치 파일에 포함돼 있습니다.
+직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에는 Jihoop 0.16.1과
+jbuild 0.2.0을 사용하세요. 이 버전은 gui 0.4.1과 tui 0.2.0을 사용합니다.
 
 ## 소스 빌드와 프로그램 실행
 

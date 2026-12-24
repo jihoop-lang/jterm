@@ -5,7 +5,7 @@ x86-64 또는 AArch64 리눅스에 jpm, 로컬 Wayland 세션, glibc 2.34 이상
 ## 종료 코드 확인
 
 ```sh
-jpm install jterm --tag v0.4.0
+jpm install jterm --tag v0.4.1
 jterm --font-size 20 -e /bin/sh
 ```
 

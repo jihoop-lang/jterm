@@ -5,7 +5,7 @@ Use jpm on x86-64 or AArch64 Linux with a local Wayland session, glibc 2.34+, li
 ## Check the exit status
 
 ```sh
-jpm install jterm --tag v0.4.0
+jpm install jterm --tag v0.4.1
 jterm --font-size 20 -e /bin/sh
 ```
 

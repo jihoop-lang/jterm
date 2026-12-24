@@ -1,4 +1,4 @@
-# jterm
+# jterm 0.4.1
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
 
@@ -7,7 +7,7 @@ one shell or program on its own pseudo-terminal (PTY). The `gui` library
 handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
 
-**New in 0.4.0** · Run `jterm --imgcat FILE` inside the terminal to
+**Inline images** · Run `jterm --imgcat FILE` inside the terminal to
 [preview a picture or play a GIF](#inline-images). The same renderer
 works in Jem's terminal panel.
 
@@ -25,13 +25,13 @@ or asks jbuild to compile the selected commit. Both paths use
 revision. Installing jterm needs no jway checkout or display tests.
 
 ```sh
-jpm install jterm --tag v0.4.0
+jpm install jterm --tag v0.4.1
 jterm
 ```
 
 Omit `--tag` to follow the default branch with `jpm update jterm`. Choose `--binary` to
-require a release or `--source` to build locally. Source builds need
-`std.socket_stream`, available in Jihoop 0.14.1 and the jpm installer.
+require a release or `--source` to build locally. Use Jihoop 0.16.1 and jbuild 0.2.0
+for source builds. This release uses gui 0.4.1 and tui 0.2.0.
 
 ## Build from source
 
@@ -240,7 +240,7 @@ jbuild -C jterm test wayland/window
 ```
 
 The optional `kwin` group uses a temporary home, a private D-Bus session,
-a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script checks the
+a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script 0.2.0 checks the
 socket peer PID and the virtual session before sending input. The input
 cases use Fcitx 5 or the IBus Wayland panel and the
 matching Hangul engine. The window case uses Spectacle and ImageMagick

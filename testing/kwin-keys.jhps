@@ -1,5 +1,5 @@
 // Send events exclusively to the fixture's verified virtual KWin.
-import "@core/lib/libjihoop/socket.jhp" { peer_pid }
+import "@libjihoop/socket.jhp" { peer_pid }
 import "@std/io.jhps" { read_exact }
 let pid = int(args[0])
 let mode = args[1]

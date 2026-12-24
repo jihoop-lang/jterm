@@ -8,13 +8,13 @@ or asks jbuild to compile the selected commit. Both paths use
 revision. Installing jterm needs no jway checkout or display tests.
 
 ```sh
-jpm install jterm --tag v0.4.0
+jpm install jterm --tag v0.4.1
 jterm
 ```
 
 Omit `--tag` to follow the default branch with `jpm update jterm`. Choose `--binary` to
-require a release or `--source` to build locally. Source builds need
-`std.socket_stream`, available in Jihoop 0.14.1 and the jpm installer.
+require a release or `--source` to build locally. Use Jihoop 0.16.1 and jbuild 0.2.0
+for source builds. This release uses gui 0.4.1 and tui 0.2.0.
 
 ## Build and launch a program
 
