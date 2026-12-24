@@ -15,7 +15,7 @@ works in Jem's terminal panel.
 has a separate PTY and scrollback. After a program exits, the host can keep
 its output visible and show its exit status.
 
-![jsh in jterm with Fcitx 5 composing the last Korean syllable](examples/jterm.png)
+![jsh in jterm 0.4.0 with the last Korean syllable under composition](examples/jterm.png)
 
 ## Install with jpm
 

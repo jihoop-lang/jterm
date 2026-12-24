@@ -1,0 +1,76 @@
+# jterm 설치와 세션 설정
+
+## 릴리스 설치
+
+[jpm](https://github.com/jihoop-lang/jpm)은 일치하는 GitHub 릴리스를 받거나
+jbuild에 선택한 커밋의 빌드를 요청합니다. 두 방식 모두
+[release.jbuild](../../release.jbuild)에 따라 고정된 gui 커밋의 나눔고딕 글꼴을
+포함합니다. jterm 설치에는 jway 저장소나 화면 테스트가 필요 없습니다.
+
+```sh
+jpm install jterm --tag v0.4.0
+jterm
+```
+
+설치할 때 `--tag`를 생략하면 `jpm update jterm`으로 기본 브랜치를 따라갑니다.
+릴리스만 받으려면 `--binary`를,
+직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에 필요한 `std.socket_stream`은
+Jihoop 0.14.1과 jpm 설치 파일에 포함돼 있습니다.
+
+## 소스 빌드와 프로그램 실행
+
+jterm 저장소 안에서 [jbuild](https://github.com/jihoop-lang/jbuild)를 실행합니다.
+처음 빌드할 때 [jihoop.jihoop](../../jihoop.jihoop)에 지정한 compress, image,
+gui, tui 릴리스를 받습니다. [jihoop.lock](../../jihoop.lock)은 오프라인 빌드에도
+같은 소스를 쓰도록 각 릴리스의 커밋을 기록합니다.
+`out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
+
+```sh
+jbuild build
+./out/jterm
+```
+
+Jihoop 작업 공간에서는 옆 저장소의 Git 이력에서 고정된 커밋을 가져와
+GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트에서 실행하세요.
+
+```sh
+(cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
+jbuild -C jterm build
+./jterm/out/jterm
+```
+
+## 명령 전달하기
+
+인자 없이 실행하면 `$SHELL`을 열고, 값이 비어 있으면 `/bin/sh`을 엽니다.
+로컬 jsh를 시험할 때는 아래처럼 빌드한 경로를 지정하면 됩니다.
+
+```sh
+jbuild -C jsh build
+./jterm/out/jterm -e ./jsh/out/jsh --private --no-config
+```
+
+PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 `--` 뒤에
+쓴 프로그램과 인자는 그대로 자식 프로세스에 전달합니다. 작업 디렉터리는
+유지됩니다. 파이프를 쓰려면 셸을 명시하세요. 세션이 끝나면 창이 닫히고
+자식의 종료 코드를 돌려줍니다. 잘못된 옵션은 2, 프로그램을 실행할 수 없는
+경우는 126, 찾을 수 없는 경우는 127을 반환합니다.
+
+```sh
+./jterm/out/jterm --font-size 20 -e bash
+./jterm/out/jterm -- sh -c 'ls -la | less'
+```
+
+## 화면과 글꼴
+
+실행에는 x86-64 또는 AArch64 Linux, glibc 2.34 이상, `libxkbcommon.so.0`,
+로컬 Wayland 세션과 Vulkan 1.1 드라이버가 필요합니다.
+PTY를 열 때 `/dev/ptmx`와 Linux의 `TIOCGPTPEER` ioctl을 사용합니다. 소프트웨어
+렌더링에는 Mesa lavapipe를 쓸 수 있습니다.
+`JIHOOP_GUI_SHM=1`을 주면 Wayland에서 공유 메모리를 씁니다.
+
+기본 글자 크기는 논리 픽셀 기준 17이고 9부터 48까지 조절할 수 있습니다.
+Hack, Adwaita Mono, Liberation Mono 순으로 글꼴을 찾고 한글이나 빠진 글자는
+gui에 포함된 나눔고딕으로 표시합니다. `JTERM_FONT`에 TrueType 파일 경로를
+지정하면 기본 글꼴을 바꿀 수 있습니다. 실행 파일을 다른 곳으로 옮겼다면
+`JIHOOP_GUI_ASSETS`에 글꼴 디렉터리의 절대 경로를 지정하세요.
+jterm 저장소 안에서는 `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`로 설정합니다.
