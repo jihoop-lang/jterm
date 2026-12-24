@@ -55,6 +55,14 @@ group render "Offscreen Vulkan terminal pixels" optional {
     }
 }
 
+group emoji "Offscreen Vulkan with PangoCairo and Noto Color Emoji" optional {
+    test colors "Preserve emoji colors across terminal styles and zoom" {
+        needs build
+        env "JIHOOP_GUI_ASSETS" "${root}/out/assets"
+        exec "${jihoop}" "run" "--offline" "tests/render.jhp" "--" "emoji" timeout 30
+    }
+}
+
 group wayland "Native Wayland sessions with jway" optional {
     before { use headless }
     test input "Pass unclaimed Shift+Space through and exchange Korean text with the compositor" {

@@ -63,13 +63,45 @@ fn check(w: *ui.Window, a: *mem.Arena, v: *view.View, g: *grid.Grid) -> i64 {
     0
 }
 
+fn colors(w: *ui.Window, a: *mem.Arena, v: *view.View, g: *grid.Grid) -> i64 {
+    grid.init(g, a, 8, 2)
+    send(g, "\x1b[?25l\x1b[30m😀\x1b[1m😀\x1b[3m😀\x1b[22m😀")
+    let sizes = [17, 28]
+    var i = 0
+    while i < 2 {
+        view.set_size(v, sizes[i])
+        if !view.draw(w, v, g) { return 13 }
+        var yellow = 0
+        var y = view.PAD_Y
+        while y < view.PAD_Y + v.ch {
+            var x = view.PAD_X
+            while x < view.PAD_X + 2 * v.cw {
+                let rgb = pixel(w, x, y)
+                if (rgb >> 16) > 180 && (rgb & 255) < 120 { yellow += 1 }
+                var j = 1
+                while j < 4 {
+                    if pixel(w, x + 2 * j * v.cw, y) != rgb { return 14 }
+                    j += 1
+                }
+                x += 1
+            }
+            y += 1
+        }
+        if yellow < 30 { return 15 }
+        i += 1
+    }
+    0
+}
+
 fn main(argc: i64, argv: **u8) -> i64 {
     var w = zeroed(ui.Window)
     if !ui.offscreen(&w, 220, 170) { return 1 }
     let a = mem.arena()
     var v = zeroed(view.View)
     var g = zeroed(grid.Grid)
-    let result = if view.fonts(&w, &v, a, argv + argc + 1, view.DEFAULT_SIZE) { check(&w, a, &v, &g) } else { 2 }
+    let result = if view.fonts(&w, &v, a, argv + argc + 1, view.DEFAULT_SIZE) {
+        if argc == 2 { colors(&w, a, &v, &g) } else { check(&w, a, &v, &g) }
+    } else { 2 }
     ui.close(&w)
     mem.release(a)
     result

@@ -66,9 +66,7 @@ pub fn fonts(w: *ui.Window, v: *View, a: *mem.Arena, entries: **u8, px: i64) -> 
         }
     }
     if face == null { face = hangul }
-    var emoji = ui.load_font(w, "/usr/share/fonts/google-noto-emoji-fonts/NotoEmoji-Regular.ttf")
-    if emoji == null { emoji = ui.load_font(w, "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf") }
-    if emoji == null { emoji = ui.load_font(w, "/usr/share/fonts/gdouros-symbola/Symbola.ttf") }
+    let emoji = ui.emoji_fallback(w)
     let bold = variant(w, a, prefix, "Bold.ttf", if face == hangul { heavy } else { face })
     v.regular.face = face
     v.regular.fallback = [hangul, emoji]
