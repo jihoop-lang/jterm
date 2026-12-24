@@ -1,6 +1,6 @@
 # jterm
 
-[English](README.md) · [소스](src/main.jhp) · [테스트 계획](build.jbuild)
+[사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트 계획](build.jbuild)
 
 Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 단독으로 실행하면 창 하나에 가상
 터미널(PTY) 하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가

@@ -1,6 +1,6 @@
 # jterm
 
-[한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
+[Manual](https://jihoop-lang.github.io/jterm/) · [한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
 
 A Linux terminal emulator written in Jihoop. The standalone window runs
 one shell or program on its own pseudo-terminal (PTY). The `gui` library
