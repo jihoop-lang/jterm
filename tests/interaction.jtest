@@ -1,5 +1,9 @@
 group headless "Keyboard, pointer and shell interaction on private jway outputs" optional {
     before { use headless }
+    test images "Run imgcat through a real PTY, play a GIF and erase it without losing shell input" {
+        env "JIHOOP_GUI_SHM" "1"
+        exec "${script}" "run" "--offline" "${root}/testing/images.jhps" "--" "${root}/examples/gallery.png" "${root}/out/images.bmp" timeout 20
+    }
     test shell "Pass unclaimed Shift+Space through to jsh, recall history, resize, interrupt and build" {
         write "jihoop.jihoop" `package "demo" { entry "main.jhp" }`
         write "main.jhp" `import std.io
@@ -42,6 +46,9 @@ fn main() { io.println("built") }
 
 group render "Offscreen Vulkan terminal pixels" optional {
     matrix "-O0" "-O3"
+    test images "Clip images to the host grid, composite alpha, scroll and invalidate deleted textures" {
+        native "tests/images.jhp" "drawing" "${variant}"
+    }
     test embedded "Resize and drive a PTY inside a host frame and preserve its final cells on exit" {
         needs build
         env "JIHOOP_GUI_ASSETS" "${root}/out/assets"

@@ -1,0 +1,64 @@
+// Both terminal image protocols use standard, padded Base64. A quartet
+// may straddle PTY reads. Reject misplaced padding and nonzero pad bits.
+import std.arena as mem
+import std.io { write_all }
+
+pub struct Decoder { bits: i64, count: i64, padding: i64 }
+
+fn value(c: u8) -> i64 {
+    if c >= 'A' && c <= 'Z' { return c as i64 - 65 }
+    if c >= 'a' && c <= 'z' { return c as i64 - 97 + 26 }
+    if c >= '0' && c <= '9' { return c as i64 - 48 + 52 }
+    if c == '+' { return 62 }
+    if c == '/' { return 63 }
+    -1
+}
+
+pub fn push(d: *Decoder, out: *mem.Buffer, c: u8, limit: i64) -> bool {
+    if c == '=' {
+        if d.count < 2 || d.padding == 2 { return false }
+        d.padding += 1
+        d.bits = d.bits << 6
+    } else {
+        let n = value(c)
+        if n < 0 || d.padding != 0 { return false }
+        d.bits = (d.bits << 6) | n
+    }
+    d.count += 1
+    if d.count < 4 { return true }
+    if out.len + 3 - d.padding > limit ||
+       (d.padding == 1 && (d.bits & 255) != 0) ||
+       (d.padding == 2 && (d.bits & 65535) != 0) { return false }
+    mem.reserve(out, 3 - d.padding)
+    out.data[out.len] = (d.bits >> 16) as u8
+    if d.padding < 2 { out.data[out.len + 1] = (d.bits >> 8) as u8 }
+    if d.padding == 0 { out.data[out.len + 2] = d.bits as u8 }
+    out.len += 3 - d.padding
+    d.count = 0
+    d.bits = 0
+    true
+}
+
+// Stream to the caller's descriptor without a full second copy.
+pub fn write(fd: i64, data: *u8, bytes: i64) -> bool {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    var block = zeroed([4096]u8)
+    var n = 0
+    var i = 0
+    while i < bytes {
+        var v = data[i] as i64 << 16
+        if i + 1 < bytes { v = v | (data[i + 1] as i64 << 8) }
+        if i + 2 < bytes { v = v | data[i + 2] as i64 }
+        block[n] = alphabet[v >> 18]
+        block[n + 1] = alphabet[(v >> 12) & 63]
+        block[n + 2] = if i + 1 < bytes { alphabet[(v >> 6) & 63] } else { '=' }
+        block[n + 3] = if i + 2 < bytes { alphabet[v & 63] } else { '=' }
+        i += 3
+        n += 4
+        if n == 4096 {
+            if !write_all(fd, &block[0], n) { return false }
+            n = 0
+        }
+    }
+    write_all(fd, &block[0], n)
+}

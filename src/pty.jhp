@@ -10,20 +10,20 @@ pub struct Session {
     fd: i64, pid: i64, gate: i64, pidfd: i64, reaped: bool, status: i64, deadline: i64
 }
 
-fn size(cols: i64, rows: i64) -> Size {
+pub fn resize_pixels(fd: i64, cols: i64, rows: i64, width: i64, height: i64) -> bool {
+    if cols < 1 || rows < 1 || cols > 65535 || rows > 65535 ||
+       width < 0 || height < 0 || width > 65535 || height > 65535 { return false }
     var s = zeroed(Size)
     s.rows = rows as u16
     s.cols = cols as u16
-    s
-}
-
-pub fn resize(fd: i64, cols: i64, rows: i64) -> bool {
-    if cols < 1 || rows < 1 || cols > 65535 || rows > 65535 { return false }
-    var s = size(cols, rows)
+    s.width = width as u16
+    s.height = height as u16
     var rc = os_ioctl(fd, 0x5414, (&s) as *u8)
     while rc == -4 { rc = os_ioctl(fd, 0x5414, (&s) as *u8) }
     rc == 0
 }
+
+pub fn resize(fd: i64, cols: i64, rows: i64) -> bool { resize_pixels(fd, cols, rows, 0, 0) }
 
 fn environment(a: *mem.Arena, entries: **u8) -> **u8 {
     var count = 0

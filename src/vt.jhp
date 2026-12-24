@@ -107,11 +107,11 @@ fn report(g: *Grid, b: u8, v: i64) {
         mem.append_int(reply, g.page.x + 1)
         mem.push(reply, 'R')
     }
-    if b == 't' && v == 18 {
-        mem.append_string(reply, "\x1b[8;")
-        mem.append_int(reply, g.rows)
+    if b == 't' && (v == 14 || v == 16 || v == 18) {
+        mem.append_string(reply, if v == 14 { "\x1b[4;" } else if v == 16 { "\x1b[6;" } else { "\x1b[8;" })
+        mem.append_int(reply, if v == 14 { g.rows*g.ch } else if v == 16 { g.ch } else { g.rows })
         mem.push(reply, ';')
-        mem.append_int(reply, g.cols)
+        mem.append_int(reply, if v == 14 { g.cols*g.cw } else if v == 16 { g.cw } else { g.cols })
         mem.push(reply, 't')
     }
 }
@@ -169,7 +169,11 @@ fn csi(g: *Grid, b: u8) {
         scroll(g, p.y, g.lower, if b == 'M' { n } else { -n })
     }
     if b == 'X' { erase(g, p.y, p.x, clamp(p.x + n, 0, g.cols)) }
-    if b == 'J' && v == 3 { p.history = 0; p.offset = 0 }
+    if b == 'J' && v == 3 {
+        p.history = 0
+        p.offset = 0
+        shift_images(g.art, g.alternate, 0, 0, g.rows)
+    }
     if (b == 'J' || b == 'K') && v <= 2 {
         erase(g, p.y, if v == 0 { p.x } else { 0 }, if v == 1 { p.x + 1 } else { g.cols })
         if b == 'J' {
@@ -198,7 +202,10 @@ fn escape(g: *Grid, b: u8) {
         g.prefix = 0
         g.intermediate = 0
     }
-    if b == ']' || b == 'P' || b == '_' || b == '^' || b == 'X' { g.mode = STRING }
+    if b == ']' || b == 'P' || b == '_' || b == '^' || b == 'X' {
+        wire.start(&g.transfer, b)
+        g.mode = STRING
+    }
     if b >= 32 && b <= 47 { g.mode = CHARSET; g.intermediate = b }
     if b == '7' { save(g) }
     if b == '8' { restore(g) }
@@ -210,6 +217,7 @@ fn escape(g: *Grid, b: u8) {
         else if g.page.y > 0 { g.page.y -= 1 }
     }
     if b == 'c' {
+        release_images(g)
         switch_page(g, false, 1049)
         defaults(g)
         clear(g)
@@ -228,10 +236,16 @@ fn graphic(b: u8) -> *u8 {
 // Consume unhandled OSC, DCS, APC and PM strings without storing them.
 // Bound control parameters even when an application sends malformed data.
 fn consume(g: *Grid, b: u8) {
-    if b == 24 || b == 26 { g.mode = 0; g.used = 0; return }
+    if b == 24 || b == 26 { wire.reset(&g.transfer); g.mode = 0; g.used = 0; return }
     if g.mode == STRING || g.mode == STRING_ESC {
-        if b == 7 || (g.mode == STRING_ESC && b == 92) { g.mode = 0 }
-        else { g.mode = if b == 27 { STRING_ESC } else { STRING } }
+        if b == 7 || (g.mode == STRING_ESC && b == 92) {
+            g.mode = 0
+            finish_image(g)
+        } else {
+            if g.mode == STRING_ESC { g.transfer.rejected = true }
+            if b == 27 { g.mode = STRING_ESC }
+            else { g.mode = STRING; wire.byte(&g.transfer, b) }
+        }
         return
     }
     if g.used > 0 && (b & 192) != 128 { put(g, "?", 1); g.used = 0 }

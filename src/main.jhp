@@ -1,16 +1,20 @@
 import gui as ui
 import "../mod.jhp" as term
 import "view.jhp" as view
+import "base64.jhp" as base64
+import "transfer.jhp" as wire
+import image as codec
+import std.file
 import std.arena as mem
-import std.bytes { equal, ascii_digit }
-import std.io { put, println }
+import std.bytes { equal, ascii_digit, length }
+import std.io { put, println, write_all }
 import libjihoop.linux *
 
 const COLS = 96
 const ROWS = 28
 
 fn usage() -> *u8 {
-    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland terminal.\nUse -e or -- to run a program with its arguments.\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
+    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --imgcat FILE\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland terminal.\nUse -e or -- to run a program with its arguments.\nUse --imgcat inside jterm to print an inline image (PNG, JPEG, GIF, BMP, QOI, lossless WebP).\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
 }
 
 fn run(w: *ui.Window, app: *term.Terminal) -> bool {
@@ -47,6 +51,23 @@ fn error(message: *u8) -> i64 {
     1
 }
 
+// This command is also usable over a pipe or SSH. Transmit just the
+// file's contents, never its path or a request to read a local file.
+fn imgcat(path: *u8) -> i64 {
+    let a = mem.arena()
+    let src = file.read(a, path, wire.FILE_LIMIT)
+    let image = if src == null { null } else { codec.decode_limited(src.data, src.len, wire.PIXEL_LIMIT) }
+    if image == null {
+        mem.release(a)
+        return error("cannot read image (up to 16 MiB and 8388608 pixels)")
+    }
+    codec.free(image)
+    let begin = "\x1b]1337;File=inline=1:"
+    let ok = write_all(1, begin, length(begin)) && base64.write(1, src.data, src.len) && write_all(1, "\x07\n", 2)
+    mem.release(a)
+    if ok { 0 } else { error("could not write image") }
+}
+
 fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64) -> i64 {
     let app = mem.alloc_one(term.Terminal, a)
     let w = mem.alloc_one(ui.Window, a)
@@ -77,6 +98,7 @@ fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64) -> i64 {
 }
 
 fn main(argc: i64, argv: **u8) -> i64 {
+    if argc == 3 && equal(argv[1], "--imgcat") { return imgcat(argv[2]) }
     let entries = argv + argc + 1
     let shell = term.shell(entries)
     var defaults: [2]*u8 = [shell, null]

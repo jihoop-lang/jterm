@@ -1,0 +1,189 @@
+import "../src/grid.jhp" as grid
+import "../src/pictures.jhp" as pictures
+import "../src/view.jhp" as view
+import "../src/base64.jhp" as base64
+import gui as ui
+import std.arena as mem
+import std.bytes { length, equal, equal_bytes }
+
+// A 2 × 2 PNG with an opaque red and a fully transparent blue corner.
+fn png() -> *u8 {
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGElEQVR4nGP4z8Dwn+E/QwMDiJazifoPADjABjCmuDG+AAAAAElFTkSuQmCC"
+}
+
+fn send(g: *grid.Grid, s: *u8) {
+    var i = 0
+    while s[i] != 0 { grid.feed(g, s+i, 1); i += 1 }
+}
+
+fn finish(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    grid.release_images(g)
+    let ok = g.art.cost == 0 && g.art.count == 0 && g.transfer.data == null
+    mem.release(a)
+    if ok { 0 } else { 99 }
+}
+
+pub fn inline_png() -> i64 {
+    let a = mem.arena()
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 20, 8)
+    send(&g, "A\x1b]1337;File=name=YS5wbmc=;size=81;inline=1;width=50%;height=auto:")
+    send(&g, png())
+    send(&g, "\x1b")
+    if g.art.count != 0 || g.page.x != 1 { return 1 }
+    send(&g, "\\B")
+    if g.art.count != 1 || g.page.x != 12 || g.page.y != 4 ||
+       grid.at(&g, 11, 4).text[0] != 'B' || grid.at(&g, 0, 0).text[0] != 'A' { return 2 }
+    let p = &g.art.placements[0]
+    if p.x != 1 || p.y != 0 || p.width != 100 || p.height != 100 || p.cols != 10 || p.rows != 5 { return 3 }
+    if p.source.width != 2 || p.source.height != 2 ||
+       p.source.player.sequence.current.pixels[0] != 255 { return 4 }
+    send(&g, "\r\n\x1b]1337;File=inline=1;width=20px;height=2;preserveAspectRatio=0:")
+    send(&g, png())
+    send(&g, "\x07\x1b[14t\x1b[16t")
+    if g.art.count != 2 || g.art.placements[1].height != 46 || g.page.x != 2 || g.page.y != 6 ||
+       !equal(mem.as_c_string(g.reply), "\x1b[4;184;200t\x1b[6;23;10t") { return 5 }
+    finish(&g, a)
+}
+
+pub fn kitty() -> i64 {
+    let a = mem.arena()
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 12, 5)
+    send(&g, "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c")
+    if g.art.count != 0 || g.art.cost != 0 || !equal(mem.as_c_string(g.reply), "\x1b_Gi=31;OK\x1b\\\x1b[?1;2c") { return 1 }
+    g.reply.len = 0
+    send(&g, "\x1b_Ga=T,i=7,p=5,f=32,o=z,s=2,v=1,c=4,m=1;eJz7z8Dw\x1b\\")
+    if g.art.count != 0 || g.reply.len != 0 { return 2 }
+    send(&g, "\x1b[2;2H\x1b_Gm=0;HwQBEPcD/Q==\x1b\\")
+    if g.art.count != 1 || !equal(mem.as_c_string(g.reply), "\x1b_Gi=7,p=5;OK\x1b\\") { return 3 }
+    let p = &g.art.placements[0]
+    if p.x != 1 || p.y != 1 || p.width != 40 || p.height != 20 ||
+       !equal_bytes(p.source.raw, "\xff\x00\x00\xff\x00\xff\x00\xff", 8) { return 4 }
+    g.reply.len = 0
+    send(&g, "\x1b[3;1H\x1b_Ga=p,i=7,p=5,x=1,w=1,C=1,q=2\x1b\\")
+    if g.art.count != 1 || p.x != 0 || p.y != 2 || p.src.x != 1 || p.src.width != 1 ||
+       g.page.x != 0 || g.page.y != 2 || g.reply.len != 0 { return 5 }
+    send(&g, "\x1b_Ga=d,d=i,i=7;\x1b\\")
+    if g.art.count != 0 || g.art.cost != 8 { return 6 }
+    send(&g, "\x1b_Ga=p,i=7,q=1\x1b\\\x1b_Ga=d,d=I,i=7\x1b\\")
+    if g.art.count != 0 || g.art.cost != 0 || g.reply.len != 0 { return 7 }
+    send(&g, "\x1b_Ga=t,i=8,f=100,q=2;")
+    send(&g, png())
+    send(&g, "\x1b\\")
+    if g.art.count != 0 || g.art.cost != 16 { return 8 }
+    send(&g, "\x1b_Ga=p,i=8,q=1,c=3\x1b\\")
+    if g.art.count != 1 || p.width != 30 || p.height != 30 || g.reply.len != 0 { return 9 }
+    finish(&g, a)
+}
+
+pub fn rejected() -> i64 {
+    let a = mem.arena()
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 10, 3)
+    send(&g, "X\x1b]1337;File=inline=0:")
+    send(&g, png())
+    send(&g, "\x07\x1b]1337;File=inline=1;width=99999999999999:")
+    send(&g, png())
+    send(&g, "\x07\x1b]52;c;not-a-picture\x07\x1b]1337;File=inline=1:////\x07")
+    send(&g, "\x1b_Ga=T,s=1,v=1;AAD//x==\x1b\\\x1b_Ga=T,s=1,v=1;AAD//w=!\x1b\\")
+    send(&g, "\x1b_Ga=T,s=1,v=1;AAAA\x1b\\\x1b_Ga=T,f=24,s=1,v=1,m=1;/wAA\x1b\\\x18")
+    send(&g, "\x1b_Ga=T,s=8192,v=8192,o=z;AAAA\x1b\\\x1b_Ga=T,s=4294967295,v=4294967295;AAAA\x1b\\")
+    send(&g, "\x1b_Ga=T,t=f,i=11,f=100;")
+    send(&g, png())
+    send(&g, "\x1b\\\x1b_Ga=q,i=12,t=s;qwer\x1b\\")
+    if !equal(mem.as_c_string(g.reply), "\x1b_Gi=11;ENOTSUP:direct data only\x1b\\\x1b_Gi=12;ENOTSUP:direct data only\x1b\\") { return 1 }
+    send(&g, "\x1b]1337;File=inline=1;name=")
+    var n = 0
+    while n < 1100 { send(&g, "A"); n += 1 }
+    send(&g, ":")
+    send(&g, png())
+    send(&g, "\x07Y")
+    if g.transfer.data != null || g.art.count != 0 || g.art.cost != 0 ||
+       g.page.x != 2 || grid.at(&g, 1, 0).text[0] != 'Y' { return 2 }
+    var decoder = zeroed(base64.Decoder)
+    let out = mem.buffer(a)
+    if !base64.push(&decoder, out, 'A', 2) || !base64.push(&decoder, out, 'A', 2) ||
+       !base64.push(&decoder, out, 'A', 2) || base64.push(&decoder, out, 'A', 2) || out.len != 0 { return 3 }
+    send(&g, "\x1b_Ga=T,s=1,v=1;/wAA/w==\x1b\\")
+    if g.art.count != 1 { return 4 }
+    finish(&g, a)
+}
+
+pub fn history() -> i64 {
+    let a = mem.arena()
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 10, 4)
+    send(&g, "12345678\r\n\x1b_Ga=T,f=24,s=1,v=1,c=4;/wAA\x1b\\\r\nB\r\nC")
+    if g.art.count != 1 || g.art.placements[0].y != 0 || g.page.history != 1 { return 1 }
+    send(&g, "\r\nD\x1b[?1049h\x1b_Ga=T,f=24,s=1,v=1;AAAA\x1b\\")
+    if g.art.count != 2 || g.art.placements[0].y != -1 || !g.art.placements[1].source.alternate { return 2 }
+    grid.resize(&g, 5, 4)
+    send(&g, "\x1b[?1049l")
+    if g.art.count != 1 || g.art.placements[0].y != -1 || g.page.history != 3 { return 3 }
+    grid.resize(&g, 10, 6)
+    if g.art.placements[0].y != 1 { return 4 }
+    send(&g, "\x1b[2;3H\x1b[X")
+    if g.art.count != 0 || g.art.cost != 0 { return 5 }
+    send(&g, "\x1b[H\x1b_Ga=T,f=24,s=1,v=1;AAAA\x1b\\\x1b[2S\x1b[3J")
+    if g.art.count != 0 { return 6 }
+    send(&g, "\x1b_Ga=T,f=24,s=1,v=1;AAAA\x1b\\\x1bc")
+    if g.art.count != 0 || g.art.cost != 0 { return 7 }
+    finish(&g, a)
+}
+
+pub fn quota() -> i64 {
+    let a = mem.arena()
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 10, 3)
+    var id = 1
+    while id <= 40 {
+        send(&g, "\x1b_Ga=T,f=24,s=1,v=1,C=1,q=2,i=")
+        send(&g, mem.int_string(a, id))
+        send(&g, ";AAAA\x1b\\")
+        id += 1
+    }
+    if g.art.count != 32 || g.art.cost != 128 || pictures.find(g.art, false, 8) != null ||
+       pictures.find(g.art, false, 9) == null { return 1 }
+    send(&g, "\x1b_Ga=d,d=A\x1b\\")
+    if g.art.count != 0 || g.art.cost != 0 { return 2 }
+    send(&g, "\x1b_Ga=T,f=24,s=1,v=1,m=1;AAAA\x1b\\")
+    if g.transfer.data == null { return 3 }
+    finish(&g, a)
+}
+
+fn pixel(w: *ui.Window, x: i64, y: i64) -> i64 {
+    let data = ui.read_pixels(w) as *u32
+    if data == null { return -1 }
+    data[y*w.pixels_w+x] as i64 & 0xffffff
+}
+
+pub fn drawing() -> i64 {
+    let a = mem.arena()
+    var w = zeroed(ui.Window)
+    var v = zeroed(view.View)
+    var g = zeroed(grid.Grid)
+    if !ui.offscreen(&w, 220, 180) { return 1 }
+    grid.init(&g, a, 16, 5)
+    view.set_size(&v, 17)
+    v.area = ui.rect(17, 29, 188, 139)
+    v.pending = mem.buffer(a)
+    send(&g, "\x1b[?25l\x1b]1337;File=inline=1;width=4;height=2;preserveAspectRatio=0:")
+    send(&g, png())
+    send(&g, "\x07\x1b[3;2H\x1b_Ga=T,s=1,v=1,c=2;AAD//w==\x1b\\")
+    if !ui.clear(&w, 0x456789) || !view.paint(&w, &v, &g) || !ui.present(&w) { return 2 }
+    if pixel(&w, 31, 41) != 0xff0000 || pixel(&w, 31, 86) != grid.BG ||
+       pixel(&w, 70, 86) != 0x1e3c5a || pixel(&w, 41, 87) != 0x0000ff ||
+       pixel(&w, 31, 40) != grid.BG || pixel(&w, 16, 40) != 0x456789 { return 3 }
+    let original = g.art.placements[0].source.player.current
+    send(&g, "\x1b[1S")
+    if !ui.clear(&w, 0) || !view.paint(&w, &v, &g) || !ui.present(&w) ||
+       pixel(&w, 31, 39) != grid.BG || pixel(&w, 70, 63) != 0x1e3c5a { return 4 }
+    g.page.offset = 1
+    if !ui.clear(&w, 0) || !view.paint(&w, &v, &g) || !ui.present(&w) ||
+       pixel(&w, 31, 41) != 0xff0000 || !ui.clear(&w, 0) || !ui.image(&w, original, v.area) { return 5 }
+    send(&g, "\x1bc")
+    if ui.image(&w, original, v.area) { return 6 }
+    ui.close(&w)
+    finish(&g, a)
+}

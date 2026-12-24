@@ -1,0 +1,196 @@
+// The VT decoder owns one in-flight transfer per terminal. Only inline
+// bytes are accepted. A name or a transmission medium never opens a file.
+import "base64.jhp" as base64
+import std.arena as mem
+import std.bytes { ascii_digit, equal, has_prefix }
+
+pub const FILE_LIMIT = 16777216
+pub const PIXEL_LIMIT = 8388608
+const HEADER_LIMIT = 1024
+
+pub struct Size { value: i64, unit: u8 }
+
+pub struct Options {
+    kitty: bool, action: u8, medium: u8, delete: u8, quiet: i64
+    id: i64, placement: i64, format: i64, compressed: bool
+    width: Size, height: Size, stretch: bool, stationary: bool
+    source_width: i64, source_height: i64, size: i64
+    x: i64, y: i64, w: i64, h: i64
+}
+
+pub struct Transfer {
+    kind: u8, header: [1025]u8, used: i64, payload: bool, rejected: bool
+    options: Options, data: *mem.Buffer, decoder: base64.Decoder
+    more: bool, chunk: i64
+}
+
+pub fn reset(t: *Transfer) {
+    if t.data != null { mem.release(t.data.arena) }
+    t.data = null
+    t.more = false
+    t.decoder = zeroed(base64.Decoder)
+    t.options = zeroed(Options)
+}
+
+pub fn start(t: *Transfer, kind: u8) {
+    t.kind = kind
+    t.used = 0
+    t.chunk = 0
+    t.payload = false
+    t.rejected = kind != ']' && kind != '_'
+}
+
+fn number(s: *u8) -> i64 {
+    if s[0] == 0 { return -1 }
+    var i = 0
+    var v = 0
+    while s[i] != 0 {
+        if !ascii_digit(s[i]) { return -1 }
+        v = v * 10 + s[i] as i64 - 48
+        if v > 4294967295 { return -1 }
+        i += 1
+    }
+    v
+}
+
+fn dimension(out: *Size, v: *u8) -> bool {
+    if equal(v, "auto") { *out = zeroed(Size); return true }
+    var n = 0
+    while ascii_digit(v[n]) { n += 1 }
+    let unit = v[n]
+    if unit != 0 && !equal(v+n, "px") && !equal(v+n, "%") { return false }
+    v[n] = 0
+    out.value = number(v)
+    out.unit = unit
+    out.value > 0 && out.value <= 65535
+}
+
+fn osc(o: *Options, s: *u8) -> bool {
+    var inline_image = false
+    var i = 0
+    while s[i] != 0 {
+        let key = s + i
+        while s[i] != 0 && s[i] != '=' && s[i] != ';' { i += 1 }
+        if s[i] != '=' { return false }
+        s[i] = 0
+        i += 1
+        let v = s + i
+        while s[i] != 0 && s[i] != ';' { i += 1 }
+        if s[i] == ';' { s[i] = 0; i += 1 }
+        if equal(key, "inline") { inline_image = equal(v, "1") }
+        else if equal(key, "width") { if !dimension(&o.width, v) { return false } }
+        else if equal(key, "height") { if !dimension(&o.height, v) { return false } }
+        else if equal(key, "preserveAspectRatio") { o.stretch = equal(v, "0") }
+        else if equal(key, "doNotMoveCursor") { o.stationary = equal(v, "1") }
+        else if equal(key, "size") {
+            o.size = number(v)
+            if o.size < 0 || o.size > FILE_LIMIT { return false }
+        }
+    }
+    o.action = 'T'
+    inline_image
+}
+
+fn field(o: *Options, key: u8, v: *u8) -> bool {
+    if key == 'a' || key == 't' || key == 'o' || key == 'd' {
+        if v[0] == 0 || v[1] != 0 { return false }
+        if key == 'a' { o.action = v[0] }
+        if key == 't' { o.medium = v[0] }
+        if key == 'd' { o.delete = v[0] }
+        if key == 'o' { if v[0] != 'z' { return false }; o.compressed = true }
+        return true
+    }
+    let k = number(v)
+    if k < 0 { return false }
+    if key == 'f' { o.format = k }
+    else if key == 'i' { o.id = k }
+    else if key == 'p' { o.placement = k }
+    else if key == 'q' && k <= 2 { o.quiet = k }
+    else if key == 's' { o.source_width = k }
+    else if key == 'v' { o.source_height = k }
+    else if key == 'S' { o.size = k }
+    else if key == 'c' && k <= 65535 { o.width.value = k }
+    else if key == 'r' && k <= 65535 { o.height.value = k }
+    else if key == 'C' && k <= 1 { o.stationary = k == 1 }
+    else if key == 'x' { o.x = k }
+    else if key == 'y' { o.y = k }
+    else if key == 'w' { o.w = k }
+    else if key == 'h' { o.h = k }
+    else if k != 0 { return false }
+    true
+}
+
+fn kitty(t: *Transfer, s: *u8) -> bool {
+    var o = zeroed(Options)
+    o.kitty = true
+    o.action = 't'
+    o.format = 32
+    o.medium = 'd'
+    var only_chunk = true
+    var more = -1
+    var i = 0
+    while s[i] != 0 {
+        let key = s[i]
+        if s[i+1] != '=' { return false }
+        i += 2
+        let v = s + i
+        while s[i] != 0 && s[i] != ',' { i += 1 }
+        if s[i] == ',' { s[i] = 0; i += 1 }
+        if key == 'm' {
+            more = number(v)
+            if more < 0 || more > 1 { return false }
+        } else {
+            if key != 'q' { only_chunk = false }
+            if !field(&o, key, v) { return false }
+        }
+    }
+    if t.more && only_chunk && more >= 0 {
+        if o.quiet != 0 { t.options.quiet = o.quiet }
+    } else {
+        reset(t)
+        t.options = o
+    }
+    t.more = more == 1
+    true
+}
+
+fn header(t: *Transfer) -> bool {
+    t.header[t.used] = 0
+    let h = &t.header[0]
+    if t.kind == '_' { return h[0] == 'G' && kitty(t, h+1) }
+    if !has_prefix(h, "1337;File=") { return false }
+    reset(t)
+    osc(&t.options, h+10)
+}
+
+pub fn byte(t: *Transfer, c: u8) {
+    if t.rejected { return }
+    if !t.payload {
+        if (t.kind == ']' && c == ':') || (t.kind == '_' && c == ';') {
+            t.payload = true
+            t.rejected = !header(t)
+        } else if c < 32 || c > 126 || t.used == HEADER_LIMIT ||
+                  (t.used == 0 && c != (if t.kind == ']' { '1' } else { 'G' })) {
+            t.rejected = true
+        } else {
+            t.header[t.used] = c
+            t.used += 1
+        }
+        return
+    }
+    if t.kind == ']' && (c == 10 || c == 13) { return }
+    if t.data == null { t.data = mem.buffer(mem.arena()) }
+    t.chunk += 1
+    if !base64.push(&t.decoder, t.data, c, FILE_LIMIT) { t.rejected = true }
+}
+
+// A chunk isn't a command until all its bytes have arrived. Also accept
+// a payload-free display/delete command without a trailing semicolon.
+pub fn complete(t: *Transfer) -> bool {
+    if !t.payload && !t.rejected { t.rejected = t.kind != '_' || !header(t) }
+    if t.rejected || t.decoder.count != 0 || (t.more && t.chunk == 0) {
+        if t.payload || t.kind == '_' { reset(t) }
+        return false
+    }
+    !t.more
+}

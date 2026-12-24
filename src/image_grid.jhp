@@ -1,0 +1,150 @@
+// Included by grid.jhp. Placement coordinates are in cells relative to
+// the live page, including negative rows in primary-screen scrollback.
+fn erase_images(g: *Grid, y: i64, left: i64, right: i64) {
+    var i = g.art.count
+    while i > 0 {
+        i -= 1
+        let p = &g.art.placements[i]
+        if p.source.alternate == g.alternate && p.y <= y && y < p.y + p.rows &&
+           p.x < right && left < p.x + p.cols { pictures.remove(g.art, i) }
+    }
+}
+
+// A partial line edit or scroll region that cuts through a placement
+// removes that placement. Keep pictures wholly outside the region intact.
+fn move_images(g: *Grid, top: i64, bottom: i64, distance: i64) {
+    var i = g.art.count
+    while i > 0 {
+        i -= 1
+        let p = &g.art.placements[i]
+        if p.source.alternate != g.alternate || p.y > bottom || p.y + p.rows <= top { continue }
+        if p.y < top || p.y + p.rows > bottom + 1 || p.y - distance < top ||
+           p.y + p.rows - distance > bottom + 1 { pictures.remove(g.art, i) }
+        else { p.y -= distance }
+    }
+}
+
+fn shift_images(art: *pictures.Store, alternate: bool, distance: i64, history: i64, rows: i64) {
+    var i = art.count
+    while i > 0 {
+        i -= 1
+        let p = &art.placements[i]
+        if p.source.alternate != alternate { continue }
+        p.y -= distance
+        if p.y + p.rows <= -history || p.y >= rows { pictures.remove(art, i) }
+    }
+}
+
+fn pixels(d: wire.Size, cell: i64, count: i64) -> i64 {
+    if d.unit == 'p' { return d.value }
+    if d.unit == '%' { return clamp(count * cell * d.value / 100, 1, count * cell) }
+    d.value * cell
+}
+
+// Resolve sizes only after the last chunk, using the current cell metrics.
+// Reserve complete cells but keep the exact aspect ratio within that box.
+fn layout(g: *Grid, pic: *pictures.Picture, o: *wire.Options, p: *pictures.Placement) -> bool {
+    if o.x >= pic.width || o.y >= pic.height { return false }
+    var w = pic.width - o.x
+    var h = pic.height - o.y
+    if o.w != 0 && o.w < w { w = o.w }
+    if o.h != 0 && o.h < h { h = o.h }
+    p.src = ui.rect(o.x, o.y, w, h)
+    p.id = o.placement
+    p.cw = g.cw
+    p.ch = g.ch
+    let x = if g.page.wrap && !o.stationary { 0 } else { g.page.x }
+    let available = (g.cols - x) * g.cw
+    var lines = g.rows
+    if g.page.y >= g.upper && g.page.y <= g.lower { lines = g.lower - g.upper + 1 }
+    else { lines = g.rows - g.page.y }
+    if o.stationary { lines = g.rows - g.page.y }
+    var width = pixels(o.width, g.cw, g.cols)
+    var height = pixels(o.height, g.ch, g.rows)
+    if width == 0 && height == 0 {
+        width = w
+        height = h
+        // Leave one line for the prompt after an automatic inline preview.
+        if !o.kitty && lines > 1 { lines -= 1 }
+    } else if width == 0 { width = (w * height + h - 1) / h }
+    else if height == 0 { height = (h * width + w - 1) / w }
+    width = clamp(width, 1, available)
+    height = clamp(height, 1, lines * g.ch)
+    p.cols = (width + g.cw - 1) / g.cw
+    p.rows = (height + g.ch - 1) / g.ch
+    if !o.stretch {
+        let fit = ui.fit_image(w, h, ui.rect(0, 0, width, height))
+        p.width = fit.width
+        p.height = fit.height
+        if o.width.value == 0 { p.cols = (fit.width + g.cw - 1) / g.cw }
+        if o.height.value == 0 { p.rows = (fit.height + g.ch - 1) / g.ch }
+    } else {
+        p.width = width
+        p.height = height
+    }
+    true
+}
+
+fn display_image(g: *Grid, p: *pictures.Placement, o: *wire.Options) {
+    let page = &g.page
+    if page.wrap && !o.stationary { wrap_line(g) }
+    p.x = page.x
+    p.y = page.y
+    if !o.stationary {
+        var i = 1
+        while i < p.rows { newline(g); i += 1 }
+        p.y = page.y + 1 - p.rows
+        page.x = clamp(p.x + p.cols, 0, g.cols - 1)
+        page.wrap = p.x + p.cols >= g.cols
+    }
+    if !o.kitty {
+        var y = p.y
+        while y < p.y + p.rows {
+            erase(g, y, p.x, p.x+p.cols)
+            y += 1
+        }
+    }
+    pictures.add(g.art, *p)
+}
+
+fn command(g: *Grid, o: *wire.Options) -> *u8 {
+    if o.action == 'd' { pictures.delete(g.art, g.alternate, o); return null }
+    var p = zeroed(pictures.Placement)
+    if o.action == 'p' {
+        p.source = pictures.find(g.art, g.alternate, o.id)
+        if p.source == null { return "ENOENT:unknown image" }
+        if !layout(g, p.source, o, &p) { return "EINVAL:invalid crop" }
+    } else {
+        if o.action != 'T' && o.action != 't' && o.action != 'q' { return "ENOTSUP:unsupported action" }
+        if o.kitty && o.medium != 'd' { return "ENOTSUP:direct data only" }
+        var pic = zeroed(pictures.Picture)
+        if !pictures.decode(&g.transfer, &pic) { return "EINVAL:invalid image" }
+        if o.action == 'q' || (o.action == 't' && o.id == 0) { pictures.discard(&pic); return null }
+        if o.action == 'T' && !layout(g, &pic, o, &p) {
+            pictures.discard(&pic)
+            return "EINVAL:invalid crop"
+        }
+        p.source = pictures.store(g.art, g.alternate, pic)
+        if o.action == 't' { return null }
+    }
+    display_image(g, &p, o)
+    null
+}
+
+fn finish_image(g: *Grid) {
+    let t = &g.transfer
+    if !wire.complete(t) { return }
+    let o = &t.options
+    let error = command(g, o)
+    let reply = g.reply
+    if o.kitty && o.id != 0 && o.action != 'd' && o.quiet < 2 &&
+       (o.quiet == 0 || error != null) && reply.len < 8192 {
+        mem.append_string(reply, "\x1b_Gi=")
+        mem.append_int(reply, o.id)
+        if o.placement != 0 { mem.append_string(reply, ",p="); mem.append_int(reply, o.placement) }
+        mem.push(reply, ';')
+        mem.append_string(reply, if error == null { "OK" } else { error })
+        mem.append_string(reply, "\x1b\\")
+    }
+    wire.reset(t)
+}

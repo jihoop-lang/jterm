@@ -1,9 +1,11 @@
 import gui as ui
 import "grid.jhp" as grid
+import "pictures.jhp" as pictures
 import "boxes.jhp" as boxes
 import tui
 import std.arena as mem
 import std.env
+import libjihoop.linux { os_millis }
 
 pub const PAD_X = 14
 pub const PAD_Y = 12
@@ -20,6 +22,7 @@ pub struct View {
     regular: ui.CellFont, bold: ui.CellFont, italic: ui.CellFont, bold_italic: ui.CellFont
     cw: i64, ch: i64, focused: bool, selected: Selection, mouse_x: i64, mouse_y: i64
     pending: *mem.Buffer, caret: i64, anchor: i64, columns: i64
+    deadline: i64
 }
 
 pub fn cell_width(px: i64) -> i64 { (px * 3 + 2) / 5 }
@@ -235,6 +238,43 @@ fn draw_preedit(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     true
 }
 
+// Decode once, upload only visible images and retain the texture for
+// text redraws. Failed image uploads must not close the user's shell.
+fn draw_images(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
+    v.deadline = 0
+    let art = g.art
+    if art.count == 0 { return true }
+    art.window = w
+    let area = ui.rect(v.area.x + PAD_X, v.area.y + PAD_Y, g.cols * v.cw, g.rows * v.ch)
+    if !ui.clip(w, area) { return false }
+    let now = os_millis()
+    var ok = true
+    var i = 0
+    while i < art.count {
+        let p = &art.placements[i]
+        i += 1
+        let pic = p.source
+        let y = p.y + g.page.offset
+        if pic.alternate != g.alternate || y >= g.rows || y + p.rows <= 0 || p.x >= g.cols { continue }
+        let player = &pic.player
+        if pic.raw != null {
+            player.current = ui.image_rgba(w, pic.width, pic.height, pic.raw, pic.cost)
+            mem.release(pic.storage)
+            pic.raw = null
+            pic.storage = null
+        } else if player.sequence != null { ui.play_frame(w, player, now); }
+        if player.current.width == 0 { continue }
+        if player.deadline != 0 && (v.deadline == 0 || player.deadline < v.deadline) {
+            v.deadline = player.deadline
+        }
+        let width = grid.clamp((p.width * v.cw + p.cw/2) / p.cw, 1, p.cols * v.cw)
+        let height = grid.clamp((p.height * v.ch + p.ch/2) / p.ch, 1, p.rows * v.ch)
+        let dst = ui.rect(area.x + p.x * v.cw, area.y + y * v.ch, width, height)
+        if !ui.image_region(w, player.current, p.src, dst) { ok = false; break }
+    }
+    ui.unclip(w) && ok
+}
+
 fn cells(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     let p = &g.page
     let selection = ordered(v.selected)
@@ -260,6 +300,7 @@ fn cells(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
         }
         y += 1
     }
+    if !draw_images(w, v, g) { return false }
     if composing && !draw_preedit(w, v, g) { return false }
     if v.focused { ui.text_cursor(w, bounds(v, p.x, p.y, 1)) }
     if p.offset > 0 {

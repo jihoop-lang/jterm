@@ -94,6 +94,7 @@ fixture headless {
 }
 
 include "tests/interaction.jtest"
+include "tests/images.jtest"
 
 group keys "Desktop input and application byte streams" {
     matrix "-O0" "-O3"
@@ -105,6 +106,12 @@ group keys "Desktop input and application byte streams" {
 }
 
 group cli "Command line and startup errors" {
+    test imgcat "Emit inline image data without opening a display and reject invalid files before writing" {
+        unset "WAYLAND_DISPLAY"
+        run "--imgcat" "examples/gallery.png" contains "1337;File=inline=1:iVBORw0KGgo" stderr ""
+        run "--imgcat" "README.md" status 1 stdout "" diagnostic "cannot read image"
+        run "--imgcat" status 2 diagnostic "Usage"
+    }
     test help "Explain shell selection and direct command execution without opening a window" {
         run "--help" contains "[-e PROGRAM" stderr ""
     }

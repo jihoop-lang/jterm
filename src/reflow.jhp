@@ -30,7 +30,7 @@ fn extent(r: *Row, cols: i64) -> i64 {
     n
 }
 
-fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows: i64) {
+fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows: i64, art: *pictures.Store) {
     var f = Flow { lines: *spare, cols: cols, x: 0, y: 0 }
     var cursor = zeroed(Pen)
     var saved = zeroed(Pen)
@@ -38,11 +38,27 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
     var screen = 0
     var last = old_rows - 1
     while last > p.y && last > p.saved.y && extent(row(p, last), old_cols) == 0 { last -= 1 }
+    // A picture occupies hard rows even when the text cells are blank.
+    var i = 0
+    while i < art.count {
+        let image = &art.placements[i]
+        if !image.source.alternate {
+            image.next_y = image.y + p.history
+            last = clamp(image.y + image.rows - 1, last, old_rows - 1)
+        }
+        i += 1
+    }
     fresh(&f)
     var y = -p.history
     while y <= last {
         if y == -p.offset { anchor = f.y }
         if y == 0 { screen = f.y }
+        i = 0
+        while i < art.count {
+            let image = &art.placements[i]
+            if !image.source.alternate && image.y == y { image.next_y = f.y }
+            i += 1
+        }
         let old = row(p, y)
         var end = extent(old, old_cols)
         if y == p.y && end < p.x { end = p.x }
@@ -80,6 +96,13 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
     p.top = top % LINES
     let oldest = clamp(f.y + 1 - LINES, 0, f.y)
     p.history = clamp(top - oldest, 0, LINES - rows)
+    i = 0
+    while i < art.count {
+        let image = &art.placements[i]
+        if !image.source.alternate { image.y = image.next_y - top }
+        i += 1
+    }
+    shift_images(art, false, 0, p.history, rows)
     if p.offset > 0 { p.offset = clamp(top - anchor, 0, p.history) }
     p.x = cursor.x
     p.y = clamp(cursor.y - top, 0, rows - 1)

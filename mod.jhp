@@ -32,10 +32,12 @@ pub fn resize(app: *Terminal, area: ui.Rect) -> bool {
     let cols = (area.width - view.PAD_X * 2) / v.cw
     let rows = (area.height - view.PAD_Y * 2) / v.ch
     app.dirty = true
-    if cols == g.cols && rows == g.rows { return true }
+    if cols == g.cols && rows == g.rows && g.cw == v.cw && g.ch == v.ch { return true }
+    g.cw = v.cw
+    g.ch = v.ch
     v.selected = zeroed(view.Selection)
     grid.resize(g, cols, rows)
-    app.ended || pty.resize(app.session.fd, g.cols, g.rows)
+    app.ended || pty.resize_pixels(app.session.fd, g.cols, g.rows, g.cols*g.cw, g.rows*g.ch)
 }
 
 fn scroll(app: *Terminal, lines: i64) {
@@ -267,7 +269,13 @@ pub fn open(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
     v.area = area
     let g = &app.grid
     grid.init(g, a, (area.width - 2 * view.PAD_X) / v.cw, (area.height - 2 * view.PAD_Y) / v.ch)
+    g.cw = v.cw
+    g.ch = v.ch
     if !pty.start(&app.session, args, entries, g.cols, g.rows) { return 1 }
+    if !pty.resize_pixels(app.session.fd, g.cols, g.rows, g.cols*g.cw, g.rows*g.ch) {
+        pty.finish(&app.session)
+        return 1
+    }
     let code = pty.launch(&app.session)
     if code != 0 { pty.finish(&app.session); return code }
     app.window = w
@@ -275,8 +283,7 @@ pub fn open(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
     0
 }
 
-pub fn close(app: *Terminal) -> i64 {
-    if app.window == null { return 1 }
+fn finish(app: *Terminal) {
     if !app.ended {
         app.status = pty.finish(&app.session)
         app.ended = true
@@ -284,7 +291,23 @@ pub fn close(app: *Terminal) -> i64 {
         app.grid.hidden = true
         view.preedit(&app.view, null, 0, 0, 0)
     }
+}
+
+// An exited terminal may still be visible. Retire images only when its
+// host releases the session, including any incomplete transfers.
+pub fn close(app: *Terminal) -> i64 {
+    if app.window == null { return 1 }
+    finish(app)
+    grid.release_images(&app.grid)
+    app.view.deadline = 0
     app.status
+}
+
+pub fn frame_wait(app: *Terminal, now: i64) -> i64 {
+    let due = app.view.deadline
+    if due == 0 { return -1 }
+    if due <= now { return 0 }
+    due - now
 }
 
 pub fn paint(app: *Terminal) -> bool {
@@ -307,8 +330,12 @@ pub fn watch(app: *Terminal, fds: *PollFd, timeout: i64) -> i64 {
     let mask = if app.queue.len > app.sent { POLLIN | POLLOUT } else { POLLIN }
     fds[0] = poll_fd(if app.ended { -1 } else { session.pidfd }, POLLIN)
     fds[1] = poll_fd(if app.ended || session.deadline != 0 { -1 } else { session.fd }, mask)
-    if app.ended { return timeout }
     var wait = timeout
+    if !app.dirty && app.view.deadline != 0 {
+        let delay = frame_wait(app, os_millis())
+        if wait < 0 || delay < wait { wait = delay }
+    }
+    if app.ended { return wait }
     if session.pidfd < 0 && (wait < 0 || wait > 100) { wait = 100 }
     if session.deadline != 0 {
         let left = session.deadline - os_millis()
@@ -321,22 +348,23 @@ pub fn watch(app: *Terminal, fds: *PollFd, timeout: i64) -> i64 {
 // Call on readiness or timeout. Read final bytes even when the child
 // became waitable before the master was reported readable.
 pub fn pump(app: *Terminal) -> bool {
+    if app.view.deadline != 0 && app.view.deadline <= os_millis() { app.dirty = true }
     if app.ended { return true }
     let done = pty.exited(&app.session)
     let result = if app.session.deadline != 0 { 0 } else { drain(app) }
-    if result < 0 { close(app); return false }
+    if result < 0 { finish(app); return false }
     if done {
         // Drain the kernel buffers, but a background writer holding the
         // slave open must not keep a reaped shell alive indefinitely.
         app.final_reads += 1
-        if result != 2 || app.final_reads >= 4 { close(app) }
+        if result != 2 || app.final_reads >= 4 { finish(app) }
         return true
     }
     if result == 0 {
         pty.hangup(&app.session)
-        if os_millis() >= app.session.deadline { close(app) }
+        if os_millis() >= app.session.deadline { finish(app) }
         return true
     }
-    if app.queue.len > 0 && !flush(app) { close(app); return false }
+    if app.queue.len > 0 && !flush(app) { finish(app); return false }
     true
 }

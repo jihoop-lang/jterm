@@ -1,0 +1,9 @@
+group images "Inline terminal graphics" {
+    matrix "-O0" "-O3"
+    each { native "tests/images.jhp" "${source}" "${variant}" expect }
+    case inline "Read OSC 1337 one byte at a time and reserve cell, pixel and percentage sizes" "inline_png"
+    case kitty "Query, transmit chunked and compressed pixels, crop, replace and delete by ID" "kitty"
+    case rejected "Drop malformed and cancelled payloads and refuse file and shared memory transfers" "rejected"
+    case history "Keep a placement with its text through scrolling, reflow and alternate screens" "history"
+    case quota "Evict old images, clear the page and close during a transfer" "quota"
+}

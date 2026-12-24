@@ -1,6 +1,9 @@
 import std.arena as mem
 import std.bytes { copy_bytes }
 import tui
+import gui as ui
+import "transfer.jhp" as wire
+import "pictures.jhp" as pictures
 
 pub const BG = 0x10151e
 pub const FG = 0xdce5ee
@@ -30,6 +33,7 @@ pub struct Grid {
     app_keys: bool, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
     mode: i64, params: [32]i64, sub: [32]bool, index: i64, prefix: u8, intermediate: u8
     bytes: [4]u8, used: i64, reply: *mem.Buffer
+    art: *pictures.Store, transfer: wire.Transfer, cw: i64, ch: i64
 }
 
 pub fn clamp(value: i64, low: i64, high: i64) -> i64 {
@@ -73,6 +77,7 @@ fn clear_line(r: *Row, start: i64, end: i64, bg: i64) {
 }
 
 fn erase(g: *Grid, y: i64, start: i64, end: i64) {
+    if g.art.count > 0 { erase_images(g, y, start, end) }
     let r = row(&g.page, y)
     clear_line(r, start, end, g.ink.bg)
     if end == g.cols { r.wrapped = false }
@@ -85,16 +90,24 @@ fn advance(p: *Page, count: i64, rows: i64) {
     if p.offset > 0 { p.offset = clamp(p.offset + count, 0, p.history) }
 }
 
+pub fn release_images(g: *Grid) {
+    wire.reset(&g.transfer)
+    pictures.clear(g.art, false)
+    pictures.clear(g.art, true)
+}
+
+include "image_grid.jhp"
 include "reflow.jhp"
 
 fn size_page(p: *Page, g: *Grid, cols: i64, rows: i64, history: bool) {
     let old_cols = g.cols
     let old_rows = g.rows
     if history && old_cols > 0 && cols != old_cols {
-        reflow(p, &g.spare, old_cols, old_rows, cols, rows)
+        reflow(p, &g.spare, old_cols, old_rows, cols, rows, g.art)
         return
     }
     var kept = old_rows
+    let before = p.scrolls
     if p.y >= rows {
         let shift = p.y - rows + 1
         advance(p, shift, rows)
@@ -109,6 +122,7 @@ fn size_page(p: *Page, g: *Grid, cols: i64, rows: i64, history: bool) {
         kept += back
     }
     p.history = if history { clamp(p.history, 0, p.capacity - rows) } else { 0 }
+    shift_images(g.art, !history, p.scrolls - before, p.history, rows)
     p.offset = clamp(p.offset, 0, p.history)
     p.x = clamp(p.x, 0, cols - 1)
     p.saved.x = clamp(p.saved.x, 0, cols - 1)
@@ -169,6 +183,9 @@ pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
     g.other.lines = mem.alloc_array(Row, a, HEIGHT)
     g.other.capacity = HEIGHT
     g.reply = mem.buffer(a)
+    g.art = mem.alloc_one(pictures.Store, a)
+    g.cw = 10
+    g.ch = 23
     resize(g, cols, rows)
     defaults(g)
     g.page.saved.ink = normal()
@@ -200,6 +217,7 @@ fn clear(g: *Grid) {
 fn switch_page(g: *Grid, on: bool, mode: i64) {
     if g.alternate == on { return }
     if on && mode == 1049 { save(g) }
+    if mode != 47 { pictures.clear(g.art, true) }
     let prev = g.page
     g.page = g.other
     g.other = prev
@@ -222,10 +240,13 @@ fn move_row(g: *Grid, dst: i64, src: i64) {
 fn scroll(g: *Grid, top: i64, bottom: i64, distance: i64) {
     let count = bottom - top + 1
     let n = clamp(distance, -count, count)
+    let history = n > 0 && !g.alternate && top == 0 && bottom == g.rows - 1
+    if !history { move_images(g, top, bottom, n) }
     if n > 0 {
         var y = top
-        if !g.alternate && top == 0 && bottom == g.rows - 1 {
+        if history {
             advance(&g.page, n, g.rows)
+            shift_images(g.art, false, n, g.page.history, g.rows)
             y = bottom + 1 - n
         } else {
             while y + n <= bottom { move_row(g, y, y + n); y += 1 }
@@ -248,6 +269,7 @@ fn shift(g: *Grid, distance: i64) {
     let p = &g.page
     let r = row(p, p.y)
     let n = clamp(distance, p.x - g.cols, g.cols - p.x)
+    if g.art.count > 0 { erase_images(g, p.y, p.x, g.cols) }
     if r.cells[p.x].width == 0 { erase(g, p.y, p.x, p.x + 1) }
     if n > 0 {
         var i = g.cols - 1
@@ -275,6 +297,7 @@ fn place(g: *Grid, c: Cell) {
     if g.autowrap && (p.wrap || p.x + width > g.cols) { wrap_line(g) }
     if p.x + width > g.cols { return }
     if g.insert { shift(g, width) }
+    if g.art.count > 0 { erase_images(g, p.y, p.x, p.x + width) }
     let r = row(p, p.y)
     if r.cells[p.x].width != 1 || width == 2 { clear_line(r, p.x, p.x + width, g.ink.bg) }
     r.cells[p.x] = c
