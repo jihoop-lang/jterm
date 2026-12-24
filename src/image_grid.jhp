@@ -56,9 +56,9 @@ fn layout(g: *Grid, pic: *pictures.Picture, o: *wire.Options, p: *pictures.Place
     let x = if g.page.wrap && !o.stationary { 0 } else { g.page.x }
     let available = (g.cols - x) * g.cw
     var lines = g.rows
-    if g.page.y >= g.upper && g.page.y <= g.lower { lines = g.lower - g.upper + 1 }
-    else { lines = g.rows - g.page.y }
-    if o.stationary { lines = g.rows - g.page.y }
+    if o.stationary || g.page.y > g.lower { lines = g.rows - g.page.y }
+    else if g.page.y < g.upper { lines = g.upper - g.page.y }
+    else { lines = g.lower - g.upper + 1 }
     var width = pixels(o.width, g.cw, g.cols)
     var height = pixels(o.height, g.ch, g.rows)
     if width == 0 && height == 0 {
@@ -72,7 +72,9 @@ fn layout(g: *Grid, pic: *pictures.Picture, o: *wire.Options, p: *pictures.Place
     height = clamp(height, 1, lines * g.ch)
     p.cols = (width + g.cw - 1) / g.cw
     p.rows = (height + g.ch - 1) / g.ch
-    if !o.stretch {
+    p.centered = o.kitty && o.width.value != 0 && o.height.value != 0
+    p.stretch = o.stretch
+    if !p.stretch && !p.centered {
         let fit = ui.fit_image(w, h, ui.rect(0, 0, width, height))
         p.width = fit.width
         p.height = fit.height

@@ -83,6 +83,8 @@ pub fn rejected() -> i64 {
     grid.init(&g, a, 10, 3)
     send(&g, "X\x1b]1337;File=inline=0:")
     send(&g, png())
+    send(&g, "\x07\x1b]1337;File=inline=1;size=3:")
+    send(&g, png())
     send(&g, "\x07\x1b]1337;File=inline=1;width=99999999999999:")
     send(&g, png())
     send(&g, "\x07\x1b]52;c;not-a-picture\x07\x1b]1337;File=inline=1:////\x07")
@@ -107,6 +109,34 @@ pub fn rejected() -> i64 {
        !base64.push(&decoder, out, 'A', 2) || base64.push(&decoder, out, 'A', 2) || out.len != 0 { return 3 }
     send(&g, "\x1b_Ga=T,s=1,v=1;/wAA/w==\x1b\\")
     if g.art.count != 1 { return 4 }
+    finish(&g, a)
+}
+
+pub fn margins() -> i64 {
+    let a = mem.arena()
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 10, 7)
+    let start = "\x1b_Ga=T,f=24,s=1,v=1,c=10;"
+    if grid.feed(&g, start, length(start)) || grid.feed(&g, "/wAA", 4) { return 1 }
+    if !grid.feed(&g, "\x1b\\", 2) || !g.page.wrap || g.page.y != 4 { return 2 }
+    grid.resize(&g, 4, 7)
+    if g.page.y != 4 || g.page.x != 3 || !g.page.wrap { return 3 }
+    send(&g, "B")
+    grid.resize(&g, 10, 7)
+    if g.art.count != 1 || g.art.placements[0].y != 0 || g.page.y != 5 || grid.at(&g, 0, 5).text[0] != 'B' { return 4 }
+    send(&g, "\x1bc\x1b[3;5r\x1b[H")
+    send(&g, start)
+    send(&g, "/wAA\x1b\\")
+    if g.art.count != 1 || g.art.placements[0].y != 0 || g.art.placements[0].rows != 2 { return 5 }
+    send(&g, "\x1b[5;1H")
+    send(&g, start)
+    send(&g, "/wAA\x1b\\")
+    if g.art.count != 2 || g.art.placements[1].y != 2 || g.art.placements[1].rows != 3 { return 6 }
+    send(&g, "\x1b[1S")
+    if g.art.count != 1 || g.art.placements[0].y != 0 { return 7 }
+    send(&g, "\x1b]1337;File=inline=1:AAAA")
+    grid.finish_input(&g)
+    if g.transfer.data != null || g.art.count != 1 { return 8 }
     finish(&g, a)
 }
 
@@ -171,10 +201,13 @@ pub fn drawing() -> i64 {
     send(&g, "\x1b[?25l\x1b]1337;File=inline=1;width=4;height=2;preserveAspectRatio=0:")
     send(&g, png())
     send(&g, "\x07\x1b[3;2H\x1b_Ga=T,s=1,v=1,c=2;AAD//w==\x1b\\")
+    send(&g, "\x1b[4;2H\x1b_Ga=T,s=1,v=1,c=8,r=1;AAD//w==\x1b\\")
     if !ui.clear(&w, 0x456789) || !view.paint(&w, &v, &g) || !ui.present(&w) { return 2 }
     if pixel(&w, 31, 41) != 0xff0000 || pixel(&w, 31, 86) != grid.BG ||
        pixel(&w, 70, 86) != 0x1e3c5a || pixel(&w, 41, 87) != 0x0000ff ||
        pixel(&w, 31, 40) != grid.BG || pixel(&w, 16, 40) != 0x456789 { return 3 }
+    if pixel(&w, 41, 110) != grid.BG || pixel(&w, 80, 110) != 0x0000ff ||
+       pixel(&w, 118, 110) != grid.BG { return 7 }
     let original = g.art.placements[0].source.player.current
     send(&g, "\x1b[1S")
     if !ui.clear(&w, 0) || !view.paint(&w, &v, &g) || !ui.present(&w) ||

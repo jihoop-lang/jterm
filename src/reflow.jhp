@@ -20,6 +20,13 @@ fn point(f: *Flow) -> Pen {
     Pen { x: clamp(f.x, 0, f.cols - 1), y: f.y, wrap: f.x >= f.cols }
 }
 
+// Blank cells reserved for a picture do not wrap onto more lines. If
+// the picture is clipped on the right, keep the next character after it.
+fn picture_point(f: *Flow, x: i64, wrap: bool, right: i64) -> Pen {
+    let at = if wrap && right > x { right } else { x }
+    Pen { x: clamp(at, 0, f.cols - 1), y: f.y, wrap: at >= f.cols }
+}
+
 fn extent(r: *Row, cols: i64) -> i64 {
     var n = cols
     while n > 0 {
@@ -51,18 +58,25 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
     fresh(&f)
     var y = -p.history
     while y <= last {
-        if y == -p.offset { anchor = f.y }
-        if y == 0 { screen = f.y }
+        var right = 0
         i = 0
         while i < art.count {
             let image = &art.placements[i]
-            if !image.source.alternate && image.y == y { image.next_y = f.y }
+            if !image.source.alternate && image.y <= y && y < image.y + image.rows {
+                if f.x != 0 { next_row(&f, false) }
+                if image.y == y { image.next_y = f.y }
+                if image.x + image.cols > right { right = image.x + image.cols }
+            }
             i += 1
         }
+        if y == -p.offset { anchor = f.y }
+        if y == 0 { screen = f.y }
         let old = row(p, y)
         var end = extent(old, old_cols)
-        if y == p.y && end < p.x { end = p.x }
-        if y == p.saved.y && end < p.saved.x { end = p.saved.x }
+        if right == 0 {
+            if y == p.y && end < p.x { end = p.x }
+            if y == p.saved.y && end < p.saved.x { end = p.saved.x }
+        }
         var x = 0
         while x < end {
             let cell = &old.cells[x]
@@ -81,9 +95,13 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
             }
             x += width
         }
-        if y == p.y && p.x >= end { cursor = point(&f) }
-        if y == p.saved.y && p.saved.x >= end { saved = point(&f) }
-        if y < last && !old.wrapped { next_row(&f, false) }
+        if y == p.y && p.x >= end {
+            cursor = if right > 0 { picture_point(&f, p.x, p.wrap, right) } else { point(&f) }
+        }
+        if y == p.saved.y && p.saved.x >= end {
+            saved = if right > 0 { picture_point(&f, p.saved.x, p.saved.wrap, right) } else { point(&f) }
+        }
+        if y < last && (!old.wrapped || right > 0) { next_row(&f, false) }
         y += 1
     }
     let first = clamp(f.y + 1 - rows, 0, f.y)

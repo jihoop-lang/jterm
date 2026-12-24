@@ -204,8 +204,7 @@ fn drain(app: *Terminal) -> i64 {
         if n == -11 { break }
         if n == 0 || n == -5 { status = 0; break }
         if n < 0 { status = -1; break }
-        grid.feed(g, data, n)
-        app.dirty = true
+        if grid.feed(g, data, n) { app.dirty = true }
         total += n
     }
     if g.reply.len > 0 {
@@ -288,6 +287,7 @@ fn finish(app: *Terminal) {
         app.status = pty.finish(&app.session)
         app.ended = true
         app.dirty = true
+        grid.finish_input(&app.grid)
         app.grid.hidden = true
         view.preedit(&app.view, null, 0, 0, 0)
     }

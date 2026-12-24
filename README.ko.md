@@ -7,9 +7,9 @@ Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 단독으로 �
 Wayland 창과 Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
 칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
 
-**0.3.0의 변경 사항** · jterm은 이제 gui 0.2.0을 사용하며 Wayland 세션이
-필요합니다. 입력기는 컴포지터 설정에서 선택하세요. 클립보드는 UTF-8 텍스트를
-한 번에 256 KiB까지 처리합니다.
+**0.4.0의 변경 사항** · 셸에서 `jterm --imgcat FILE`을 실행하면
+[그림을 보거나 GIF를 재생](#터미널에서-이미지-보기)할 수 있습니다.
+Jem의 터미널 패널에서도 같은 기능을 쓸 수 있습니다.
 
 [다른 gui 앱의 창에 터미널을 넣을 수 있습니다](#다른-창에-터미널-넣기).
 세션마다 별도의 PTY와 출력 기록을 유지합니다. 프로그램이 끝난 뒤에도 앱에서
@@ -25,19 +25,21 @@ jbuild에 선택한 커밋의 빌드를 요청합니다. 두 방식 모두
 포함합니다. jterm 설치에는 jway 저장소나 화면 테스트가 필요 없습니다.
 
 ```sh
-jpm install jterm
+jpm install jterm --tag v0.4.0
 jterm
 ```
 
-`jpm update jterm`으로 최신 커밋을 따라갑니다. 릴리스만 받으려면 `--binary`를,
+설치할 때 `--tag`를 생략하면 `jpm update jterm`으로 기본 브랜치를 따라갑니다.
+릴리스만 받으려면 `--binary`를,
 직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에 필요한 `std.socket_stream`은
 Jihoop 0.14.1과 jpm 설치 파일에 포함돼 있습니다.
 
 ## 소스에서 빌드하기
 
 jterm 저장소 안에서 [jbuild](https://github.com/jihoop-lang/jbuild)를 실행합니다.
-처음 빌드할 때 [jihoop.lock](jihoop.lock)에 고정한 gui와 tui 커밋을 받습니다.
-그다음부터는 캐시를 사용해 오프라인으로 빌드할 수 있습니다.
+처음 빌드할 때 [jihoop.jihoop](jihoop.jihoop)에 지정한 compress, image,
+gui, tui 릴리스를 받습니다. [jihoop.lock](jihoop.lock)은 오프라인 빌드에도
+같은 소스를 쓰도록 각 릴리스의 커밋을 기록합니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
 ```sh
@@ -49,7 +51,7 @@ Jihoop 작업 공간에서는 옆 저장소의 Git 이력에서 고정된 커밋
 GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트에서 실행하세요.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jbuild -C jterm build
 ./jterm/out/jterm
 ```
@@ -127,8 +129,39 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 호환되는 PangoCairo(`libpangocairo-1.0.so.0`)를 설치하세요.
 `jbuild test emoji/colors`로 표시를 확인할 수 있습니다. 컬러 표시가 불가능하면
 Noto Emoji나 Symbola의 윤곽선을 사용하며 연결된 이모지는 첫 요소만
-표시될 수 있습니다. 이미지 출력,
-창 제목 변경, 원격 클립보드 쓰기 제어 문자열은 무시합니다.
+표시될 수 있습니다. 창 제목 변경과 원격 클립보드 쓰기 제어 문자열은 무시합니다.
+
+## 터미널에서 이미지 보기
+
+jterm이 PATH에 있으면 jterm 안에서 아래 명령을 실행하세요. 작업 공간
+루트에서는 `./jterm/out/jterm --imgcat ./gui/examples/hello.png`로 확인할 수 있습니다.
+
+```sh
+jterm --imgcat hello.png
+```
+
+![jterm --imgcat으로 출력한 이미지 아래에 셸 프롬프트가 다시 나타난 화면](examples/images.png)
+
+`--imgcat`은 로컬 파일 하나를 검사한 뒤 그 내용을 표준 출력으로 보냅니다.
+화면 없이 실행할 수 있어 SSH에서도 쓸 수 있습니다. [image 라이브러리](https://github.com/jihoop-lang/image#formats)로
+PNG, JPEG, GIF, BMP, QOI, 정지 무손실 WebP를 표시합니다. 이미지는 남은
+공간에 맞게 줄어들며 이전 출력으로 스크롤하면 다시 볼 수 있습니다.
+이미지 영역을 지우거나 그 위에 글자를 쓰면 해당 이미지가 화면에서 사라집니다.
+
+* [iTerm2 인라인 파일](https://iterm2.com/documentation-images.html)은
+  OSC 1337의 `File=inline=1`을 사용합니다. 너비와 높이를 칸 수, 픽셀(`px`),
+  백분율 또는 `auto`로 지정합니다. 영역을 가득 채우려면 `preserveAspectRatio=0`을 쓰세요.
+* [Kitty 그래픽 프로토콜](https://sw.kovidgoyal.net/kitty/graphics-protocol/)은
+  RGB, RGBA, PNG를 직접 전송하는 방식(`t=d`)을 지원합니다. 분할 전송과
+  zlib 압축, 조회, 전송, 표시, 자르기, 이미지와 배치 ID를 이용한 삭제를
+  지원합니다. 칸 수는 `c`와 `r`로 지정하며 `C=1`로 커서 위치를 유지합니다.
+  파일 경로와 공유 메모리를 통한 전송, 다운로드는 허용하지 않습니다.
+
+전송 한도는 Base64를 푼 뒤 16 MiB, 전체 8,388,608픽셀, 가로와 세로 각각
+8,192픽셀입니다. 세션마다 픽셀과 재생 버퍼에 64 MiB를 할당할 수 있으며
+이미지 32개, 배치 64개까지 보관합니다. 한도를 넘으면 오래된 항목부터
+지웁니다. GIF는 화면에 보일 때만 재생합니다. PTY는 그리드의 픽셀 크기를
+알려 주며 CSI `14t`와 `16t`에 응답합니다.
 
 ## 다른 창에 터미널 넣기
 
@@ -151,8 +184,11 @@ gui 앱에서 `import jterm`으로 불러옵니다. 창, 프레임, 배치와 �
 4. 앱이 프레임을 지운 뒤 화면에 표시하기 전에 `jterm.paint(t)`를 호출합니다.
    지정한 영역에만 그리고 `t.dirty`를 해제합니다. `t.ended`가 참이 되면
    `t.status`에 종료 코드가 남고 마지막 화면의 텍스트도 선택할 수 있습니다.
-   아레나를 해제하기 전에 `jterm.close(t)`를 호출하세요. 실행 중인 세션을
-   닫으면 PTY 연결을 끊고 자식 프로세스를 회수합니다.
+   종료한 세션이 화면에 남아 있으면 `jterm.frame_wait(t, now)`로 다음 프레임까지
+   남은 밀리초를 확인하세요. 단조 시계의 밀리초 값을 전달합니다. 결과가 0이면
+   다시 그리고 −1이면 재생할 프레임이 없습니다. 아레나나 창을 해제하기 전에
+   `jterm.close(t)`를 호출하세요. 실행 중인 세션을 닫으면 PTY 연결을 끊고
+   자식 프로세스를 회수합니다.
 
 ## 변경 사항 확인하기
 
@@ -164,6 +200,7 @@ jbuild -C jterm test --groups
 jbuild -C jterm test --show grid/reflow
 jbuild -C jterm test grid/reflow keys/composition pty/command
 jbuild -C jterm test pty/isolation render/embedded render/cells
+jbuild -C jterm test images render/images cli/imgcat
 ```
 
 [테스트용 매니페스트](testing/jihoop.jihoop)는 작업 공간의 화면 검사 도구를
@@ -178,6 +215,7 @@ jbuild -C jsh build
 jbuild -C tui build
 jbuild -C jpm build
 jbuild -C jterm test headless/shell headless/programs headless/clipboard
+jbuild -C jterm test headless/images
 jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```
 

@@ -7,9 +7,9 @@ one shell or program on its own pseudo-terminal (PTY). The `gui` library
 handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
 
-**New in 0.3.0** · jterm now requires a Wayland session and uses gui 0.2.0.
-Select your input method in the compositor settings. Clipboard transfers
-now support up to 256 KiB of UTF-8 text.
+**New in 0.4.0** · Run `jterm --imgcat FILE` inside the terminal to
+[preview a picture or play a GIF](#inline-images). The same renderer
+works in Jem's terminal panel.
 
 [Embed a terminal](#embed-a-terminal) in your own gui window. Each session
 has a separate PTY and scrollback. After a program exits, the host can keep
@@ -25,19 +25,20 @@ or asks jbuild to compile the selected commit. Both paths use
 revision. Installing jterm needs no jway checkout or display tests.
 
 ```sh
-jpm install jterm
+jpm install jterm --tag v0.4.0
 jterm
 ```
 
-Use `jpm update jterm` to follow the latest commit. Choose `--binary` to
+Omit `--tag` to follow the default branch with `jpm update jterm`. Choose `--binary` to
 require a release or `--source` to build locally. Source builds need
 `std.socket_stream`, available in Jihoop 0.14.1 and the jpm installer.
 
 ## Build from source
 
 Run [jbuild](https://github.com/jihoop-lang/jbuild) from inside the jterm
-checkout. The first build fetches the gui and tui commits in
-[jihoop.lock](jihoop.lock). Later builds can use the cached checkouts offline.
+checkout. The first build fetches the compress, image, gui and tui releases
+specified in [jihoop.jihoop](jihoop.jihoop). [jihoop.lock](jihoop.lock)
+records the exact commits for offline builds.
 `out/assets` points to the fonts in the selected gui checkout.
 
 ```sh
@@ -49,7 +50,7 @@ In a Jihoop workspace, you can obtain the exact commits from sibling Git
 histories without contacting GitHub. Run from the workspace root.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jbuild -C jterm build
 ./jterm/out/jterm
 ```
@@ -129,9 +130,41 @@ The main screen and its history share 1,024 rows. A cell holds up to
 and a compatible PangoCairo (`libpangocairo-1.0.so.0`). Run
 `jbuild test emoji/colors` to check rendering. Without color support,
 jterm tries Noto Emoji or Symbola outlines. Joined emoji may then show
-only the first component.
-Control strings for images, title changes and remote clipboard writes
-are ignored.
+only the first component. jterm ignores title changes and remote clipboard
+writes.
+
+## Inline images
+
+Run this in a jterm shell with the executable on PATH. From the workspace
+root, try `./jterm/out/jterm --imgcat ./gui/examples/hello.png`.
+
+```sh
+jterm --imgcat hello.png
+```
+
+![The shell prompt returns below the image printed by jterm --imgcat](examples/images.png)
+
+`--imgcat` validates one local file, then sends the bytes to standard
+output. It needs no display and works over SSH. PNG, JPEG, GIF, BMP,
+QOI and static lossless WebP use the [image decoders](https://github.com/jihoop-lang/image#formats).
+The preview fits the available space. Scroll back to see it again.
+Erasing or writing over its cells removes the placement.
+
+* [iTerm2 inline files](https://iterm2.com/documentation-images.html)
+  use OSC 1337 with `File=inline=1`. Width and height accept cells,
+  pixels (`px`), percentages or `auto`. Use `preserveAspectRatio=0` to stretch.
+* The [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/)
+  supports direct transfers (`t=d`) of RGB, RGBA or PNG, including chunks
+  and zlib compression. Query, transmit, display, crop or delete using
+  image and placement IDs. Use `c` and `r` for cell dimensions and `C=1`
+  to leave the cursor in place. File paths, shared memory and downloads
+  are disabled.
+
+Each transfer accepts up to 16 MiB after Base64 decoding and up to
+8,388,608 pixels, with a maximum of 8,192 per axis. Each session keeps
+up to 32 images and 64 placements within a 64 MiB budget for pixel data
+and playback buffers. Oldest entries leave first. GIFs advance only
+while visible. The PTY reports grid pixels and answers CSI `14t` and `16t`.
 
 ## Embed a terminal
 
@@ -154,8 +187,11 @@ show the calls in context.
 4. When painting the frame, call `jterm.paint(t)` between the host's
    clear and present calls. It clips to the supplied rectangle and clears
    `t.dirty`. After `t.ended`, the exit code remains in `t.status` and the
-   last screen is still selectable. Call `jterm.close(t)` before releasing
-   the arena. Closing a live session hangs up the PTY and reaps the child.
+   last screen is still selectable. For a visible session that has ended,
+   `jterm.frame_wait(t, now)` gives milliseconds to the next animation frame,
+   or −1 when idle. Pass monotonic milliseconds and repaint at zero.
+   Call `jterm.close(t)` before releasing the arena or window. Closing a
+   live session hangs up the PTY and reaps the child.
 
 ## Check a change
 
@@ -167,6 +203,7 @@ jbuild -C jterm test --groups
 jbuild -C jterm test --show grid/reflow
 jbuild -C jterm test grid/reflow keys/composition pty/command
 jbuild -C jterm test pty/isolation render/embedded render/cells
+jbuild -C jterm test images render/images cli/imgcat
 ```
 
 The [test manifest](testing/jihoop.jihoop) uses workspace-only display helpers.
@@ -181,6 +218,7 @@ jbuild -C jsh build
 jbuild -C tui build
 jbuild -C jpm build
 jbuild -C jterm test headless/shell headless/programs headless/clipboard
+jbuild -C jterm test headless/images
 jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```
 

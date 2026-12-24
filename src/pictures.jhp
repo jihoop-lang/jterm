@@ -21,7 +21,7 @@ pub struct Placement {
     source: *Picture, id: i64
     x: i64, y: i64, cols: i64, rows: i64
     src: ui.Rect, width: i64, height: i64, cw: i64, ch: i64
-    next_y: i64
+    next_y: i64, centered: bool, stretch: bool
 }
 
 pub struct Store {
@@ -33,6 +33,22 @@ fn release(w: *ui.Window, pic: *Picture) {
     ui.free_playback(w, &pic.player)
     if pic.storage != null { mem.release(pic.storage) }
     *pic = zeroed(Picture)
+}
+
+// Use the same admission checks for --imgcat and incoming file transfers.
+pub fn open_file(pic: *Picture, data: *u8, bytes: i64) -> bool {
+    let s = codec.open_bytes(data, bytes, wire.PIXEL_LIMIT)
+    if s == null { return false }
+    pic.player.sequence = s
+    pic.width = s.current.width
+    pic.height = s.current.height
+    let pixels = pic.width * pic.height * 4
+    // Static uploads replace the bitmap. An animation keeps both its
+    // compositing canvas and the texture between frames.
+    pic.cost = pixels + codec.working_bytes(s)
+    if s.has_next { pic.cost += pixels }
+    if pic.cost > BUDGET { release(null, pic); return false }
+    true
 }
 
 // PNG is a complete file in Kitty's format 100. For raw pixels, the
@@ -76,15 +92,8 @@ pub fn decode(t: *wire.Transfer, pic: *Picture) -> bool {
         }
     } else {
         if o.kitty && (size < 8 || !equal_bytes(data, "\x89PNG\r\n\x1a\n", 8)) { return false }
-        let s = codec.open_bytes(data, size, wire.PIXEL_LIMIT)
-        if s == null { return false }
-        pic.player.sequence = s
-        pic.width = s.current.width
-        pic.height = s.current.height
-        pic.cost = pic.width * pic.height * 4
-        // Keep room for the GIF input, compositing canvas and disposal buffer.
-        if s.has_next { pic.cost += size + pic.width * pic.height * 9 }
-        if pic.cost > BUDGET { release(null, pic); return false }
+        if !o.kitty && o.size > 0 && o.size != size { return false }
+        if !open_file(pic, data, size) { return false }
     }
     pic.id = o.id
     true

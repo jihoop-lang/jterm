@@ -5,5 +5,6 @@ group images "Inline terminal graphics" {
     case kitty "Query, transmit chunked and compressed pixels, crop, replace and delete by ID" "kitty"
     case rejected "Drop malformed and cancelled payloads and refuse file and shared memory transfers" "rejected"
     case history "Keep a placement with its text through scrolling, reflow and alternate screens" "history"
+    case margins "Preserve a full-width image across soft wrap and confine placement to scroll margins" "margins"
     case quota "Evict old images, clear the page and close during a transfer" "quota"
 }

@@ -1,6 +1,5 @@
 import gui as ui
 import "grid.jhp" as grid
-import "pictures.jhp" as pictures
 import "boxes.jhp" as boxes
 import tui
 import std.arena as mem
@@ -269,7 +268,12 @@ fn draw_images(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
         }
         let width = grid.clamp((p.width * v.cw + p.cw/2) / p.cw, 1, p.cols * v.cw)
         let height = grid.clamp((p.height * v.ch + p.ch/2) / p.ch, 1, p.rows * v.ch)
-        let dst = ui.rect(area.x + p.x * v.cw, area.y + y * v.ch, width, height)
+        var dst = ui.rect(area.x + p.x * v.cw, area.y + y * v.ch, width, height)
+        if !p.stretch && (p.centered || v.cw != p.cw || v.ch != p.ch) {
+            let fit = ui.fit_image(p.src.width, p.src.height, dst)
+            if p.centered { dst = fit }
+            else { dst.width = fit.width; dst.height = fit.height }
+        }
         if !ui.image_region(w, player.current, p.src, dst) { ok = false; break }
     }
     ui.unclip(w) && ok

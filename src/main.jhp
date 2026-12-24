@@ -3,7 +3,7 @@ import "../mod.jhp" as term
 import "view.jhp" as view
 import "base64.jhp" as base64
 import "transfer.jhp" as wire
-import image as codec
+import "pictures.jhp" as pictures
 import std.file
 import std.arena as mem
 import std.bytes { equal, ascii_digit, length }
@@ -56,12 +56,12 @@ fn error(message: *u8) -> i64 {
 fn imgcat(path: *u8) -> i64 {
     let a = mem.arena()
     let src = file.read(a, path, wire.FILE_LIMIT)
-    let image = if src == null { null } else { codec.decode_limited(src.data, src.len, wire.PIXEL_LIMIT) }
-    if image == null {
+    var pic = zeroed(pictures.Picture)
+    if src == null || !pictures.open_file(&pic, src.data, src.len) {
         mem.release(a)
-        return error("cannot read image (up to 16 MiB and 8388608 pixels)")
+        return error("cannot read image (16 MiB file, 8388608 pixels, 64 MiB playback limit)")
     }
-    codec.free(image)
+    pictures.discard(&pic)
     let begin = "\x1b]1337;File=inline=1:"
     let ok = write_all(1, begin, length(begin)) && base64.write(1, src.data, src.len) && write_all(1, "\x07\n", 2)
     mem.release(a)
@@ -108,7 +108,7 @@ fn main(argc: i64, argv: **u8) -> i64 {
     while i < argc {
         let arg = argv[i]
         if equal(arg, "--help") || equal(arg, "-h") { put(1, usage()); return 0 }
-        if equal(arg, "--version") { println("jterm 0.3.0"); return 0 }
+        if equal(arg, "--version") { println("jterm 0.4.0"); return 0 }
         if (equal(arg, "-e") || equal(arg, "--")) && i + 1 < argc {
             args = argv + i + 1
             break
