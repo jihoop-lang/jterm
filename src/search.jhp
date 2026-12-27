@@ -1,0 +1,103 @@
+// Search logical lines directly in the terminal ring. Each pattern element
+// matches one complete cell, independent of color or its displayed width.
+import "grid.jhp" as grid
+import "view.jhp" { Selection }
+import std.bytes { equal_bytes }
+import tui
+
+pub const LIMIT = 512
+
+struct Part { start: i64, bytes: i64, prefix: i64 }
+struct Position { x: i64, y: i64 }
+
+pub struct Finder {
+    parts: [LIMIT]Part
+    recent: [LIMIT]Position
+}
+
+pub struct Result { selected: Selection, index: i64, count: i64 }
+
+fn same(query: *u8, part: *Part, data: *u8, n: i64) -> bool {
+    n == part.bytes && query[part.start] == data[0] &&
+        (n == 1 || equal_bytes(query + part.start, data, n))
+}
+
+// A prefix table avoids rescanning long partial matches. The same fallback
+// after a successful match also finds overlapping occurrences.
+fn prepare(f: *Finder, query: *u8, bytes: i64) -> i64 {
+    var i = 0
+    var count = 0
+    var k = 0
+    while i < bytes {
+        let glyph = tui.glyph(query + i, bytes - i)
+        if !glyph.safe { return 0 }
+        if count > 0 {
+            while k > 0 && !same(query, &f.parts[k], query + i, glyph.bytes) { k = f.parts[k - 1].prefix }
+            if same(query, &f.parts[k], query + i, glyph.bytes) { k += 1 }
+        }
+        f.parts[count] = Part { start: i, bytes: glyph.bytes, prefix: k }
+        i += glyph.bytes
+        count += 1
+    }
+    count
+}
+
+fn before(x: i64, y: i64, other_x: i64, other_y: i64) -> bool {
+    y < other_y || (y == other_y && x < other_x)
+}
+
+// Enter starts with the newest match. Shift+Enter moves toward newer
+// output. Remember just the next match, a wrap target and one pattern's
+// worth of coordinates, even when every cell on the screen matches.
+pub fn locate(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selection, newer: bool) -> Result {
+    var result = zeroed(Result)
+    if bytes < 1 || bytes > LIMIT { return result }
+    let size = prepare(f, query, bytes)
+    if size == 0 { return result }
+    var wrap = zeroed(Selection)
+    var k = 0
+    var slot = 0
+    var y = -g.page.history
+    while y < g.rows {
+        let row = grid.at(g, 0, y)
+        // Skip unused padding before a wrapped wide glyph. Typed spaces
+        // have bytes of their own, and interior blank cells count as spaces.
+        var end = g.cols
+        while end > 0 && row[end - 1].bytes == 0 { end -= 1 }
+        var x = 0
+        while x < end {
+            let cell = row + x
+            if cell.width == 0 { x += 1; continue }
+            let data = if cell.bytes == 0 { " " } else { &cell.text[0] }
+            let n = if cell.bytes == 0 { 1 } else { cell.bytes as i64 }
+            while k > 0 && !same(query, &f.parts[k], data, n) { k = f.parts[k - 1].prefix }
+            if same(query, &f.parts[k], data, n) { k += 1 }
+            f.recent[slot] = Position { x, y }
+            slot += 1
+            if slot == size { slot = 0 }
+            if k == size {
+                let start = f.recent[slot]
+                let hit = Selection { active: true, dragging: false, start_x: start.x, start_y: start.y,
+                    end_x: x + cell.width as i64 - 1, end_y: y }
+                result.count += 1
+                if !newer || result.count == 1 { wrap = hit }
+                let ahead = if newer {
+                    result.index == 0 && before(anchor.start_x, anchor.start_y, start.x, start.y)
+                } else { before(start.x, start.y, anchor.start_x, anchor.start_y) }
+                if anchor.active && ahead {
+                    result.selected = hit
+                    result.index = result.count
+                }
+                k = f.parts[k - 1].prefix
+            }
+            x += cell.width as i64
+        }
+        if !grid.wrapped(g, y) { k = 0 }
+        y += 1
+    }
+    if result.index == 0 && result.count != 0 {
+        result.selected = wrap
+        result.index = if newer { 1 } else { result.count }
+    }
+    result
+}

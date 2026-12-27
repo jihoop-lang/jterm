@@ -1,0 +1,126 @@
+import "../src/grid.jhp" as grid
+import "../src/view.jhp" as view
+import "../src/search.jhp" as search
+import std.arena as mem
+import std.bytes { equal, length }
+
+fn output(g: *grid.Grid, text: *u8) { grid.feed(g, text, length(text)); }
+
+fn latest(f: *search.Finder, g: *grid.Grid, query: *u8) -> search.Result {
+    search.locate(f, g, query, length(query), zeroed(view.Selection), false)
+}
+
+fn copied(a: *mem.Arena, g: *grid.Grid, selection: view.Selection, expected: *u8) -> bool {
+    var v = zeroed(view.View)
+    v.selected = selection
+    let b = mem.buffer(a)
+    view.copy_selection(&v, g, b) && equal(mem.as_c_string(b), expected)
+}
+
+// Match complete Hangul, accented and joined cells across fragmented VT output.
+pub fn test_clusters() -> i64 {
+    let a = mem.arena()
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 40, 3)
+    let text: *u8 = "한\x1b[32mé👩‍💻\x1b[0m🇰🇷"
+    for i in 0..length(text) { grid.feed(&g, text + i, 1) }
+    let whole = "한é👩‍💻"
+    let hit = latest(f, &g, whole)
+    if hit.count != 1 || !hit.selected.active || hit.selected.start_x != 0 || hit.selected.end_x != 4 ||
+        !copied(a, &g, hit.selected, whole) { return 1 }
+    let partial: [7]*u8 = ["e", "́", "👩", "💻", "🇰", "é", ""]
+    for part in partial {
+        if latest(f, &g, part).count != 0 { return 2 }
+    }
+    let flag = latest(f, &g, "🇰🇷")
+    if flag.selected.start_x != 5 || flag.selected.end_x != 6 || !copied(a, &g, flag.selected, "🇰🇷") { return 3 }
+    mem.release(a)
+    0
+}
+
+// Join a soft wrap from history to the screen, omitting padding but keeping typed spaces.
+pub fn test_wrap() -> i64 {
+    let a = mem.arena()
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 4, 2)
+    output(&g, "abc한글\r\n한끝")
+    let hit = latest(f, &g, "bc한")
+    if hit.count != 1 || hit.selected.start_x != 1 || hit.selected.start_y != -1 ||
+        hit.selected.end_x != 1 || hit.selected.end_y != 0 || !copied(a, &g, hit.selected, "bc한") { return 1 }
+    if latest(f, &g, "c 한").count != 0 || latest(f, &g, "글한").count != 0 { return 2 }
+    output(&g, "\r\nabc 한")
+    if !copied(a, &g, latest(f, &g, "c 한").selected, "c 한") || latest(f, &g, "c한").count != 1 { return 3 }
+    output(&g, "\r\na\x1b[2Cb")
+    if !copied(a, &g, latest(f, &g, "a  b").selected, "a  b") || latest(f, &g, "b  ").count != 0 { return 4 }
+    mem.release(a)
+    0
+}
+
+// Cycle through overlapping case-sensitive matches in both directions.
+pub fn test_direction() -> i64 {
+    let a = mem.arena()
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 6, 3)
+    output(&g, "abaABA\r\nababa\r\naba")
+    var hit = latest(f, &g, "aba")
+    if hit.count != 4 || hit.index != 4 || hit.selected.start_y != 2 { return 1 }
+    hit = search.locate(f, &g, "aba", 3, hit.selected, false)
+    if hit.index != 3 || hit.selected.start_y != 1 || hit.selected.start_x != 2 { return 2 }
+    hit = search.locate(f, &g, "aba", 3, hit.selected, false)
+    if hit.index != 2 || hit.selected.start_y != 1 || hit.selected.start_x != 0 { return 3 }
+    let oldest = search.locate(f, &g, "aba", 3, zeroed(view.Selection), true)
+    if oldest.index != 1 || oldest.selected.start_y != 0 ||
+        search.locate(f, &g, "aba", 3, oldest.selected, false).index != 4 { return 4 }
+    for expected in [3, 4, 1, 2] {
+        hit = search.locate(f, &g, "aba", 3, hit.selected, true)
+        if hit.index != expected { return 5 }
+    }
+    mem.release(a)
+    0
+}
+
+// Respect scrollback eviction, resize reflow and isolation of the alternate screen.
+pub fn test_history() -> i64 {
+    let a = mem.arena()
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 8, 3)
+    output(&g, "gone\r\n")
+    for i in 0..1024 { output(&g, "line\r\n") }
+    let oldest = search.locate(f, &g, "line", 4, zeroed(view.Selection), true)
+    if latest(f, &g, "gone").count != 0 || oldest.count != 1023 ||
+        oldest.selected.start_y != -g.page.history || g.page.offset != 0 { return 1 }
+    output(&g, "\x1b[?1049halt")
+    if latest(f, &g, "line").count != 0 || latest(f, &g, "alt").count != 1 { return 2 }
+    output(&g, "\x1b[?1049l")
+    if latest(f, &g, "alt").count != 0 || latest(f, &g, "line").count != 1023 { return 3 }
+    grid.resize(&g, 2, 4)
+    let hit = latest(f, &g, "line")
+    if hit.count == 0 || hit.selected.end_y != hit.selected.start_y + 1 ||
+        !copied(a, &g, hit.selected, "line") { return 4 }
+    mem.release(a)
+    0
+}
+
+// Search a full ring of repeated cells with a maximum-size overlapping query.
+pub fn test_limit() -> i64 {
+    let a = mem.arena()
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, grid.WIDTH, grid.HEIGHT)
+    let data = mem.alloc(a, grid.WIDTH + 1)
+    for i in 0..grid.WIDTH + 1 { data[i] = 'a' }
+    for i in 0..1024 { grid.feed(&g, data, grid.WIDTH) }
+    let first = search.locate(f, &g, data, search.LIMIT, zeroed(view.Selection), true)
+    if first.count != 1024 * grid.WIDTH - search.LIMIT + 1 || first.index != 1 ||
+        first.selected.start_y != -g.page.history || first.selected.start_x != 0 { return 1 }
+    let next = search.locate(f, &g, data, search.LIMIT, first.selected, true)
+    if next.index != 2 || next.selected.start_x != 1 || next.selected.end_x != 0 ||
+        next.selected.end_y != next.selected.start_y + 1 { return 2 }
+    if search.locate(f, &g, data, search.LIMIT + 1, next.selected, true).count != 0 { return 3 }
+    mem.release(a)
+    0
+}

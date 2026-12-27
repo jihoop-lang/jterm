@@ -2,4 +2,5 @@ pub import "pty.jhp" as pty
 pub import "grid.jhp" as grid
 pub import "images.jhp" as images
 pub import "keys.jhp" as keys
+pub import "search.jhp" as search
 pub import "cli.jhp" as cli
