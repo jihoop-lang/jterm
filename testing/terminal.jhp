@@ -1,0 +1,98 @@
+// Private Wayland helpers shared with the embedded terminal in Jem.
+import "../../jway/automation.jhp" as way
+import libjihoop.linux { os_millis, os_pause }
+import std.arena { Arena, arena, release }
+import std.file
+import std.string { to_c, view }
+import std.task { getenv }
+import std.testing { expect_equal, fail }
+import std.text { trim, words }
+import std.vec
+
+pub fn wait_for_ms(description: str, timeout: i64, comptime ready: fn() -> bool) {
+    let until = os_millis() + timeout
+    while !ready() {
+        if os_millis() >= until { fail(format(arena(), f"timed out waiting for {description}")) }
+        os_pause(5)
+    }
+}
+
+pub fn wait_for(description: str, comptime ready: fn() -> bool) {
+    wait_for_ms(description, 5000, ready)
+}
+
+fn matches(path: str, expected: str, nonempty: bool) -> bool {
+    let mem = arena()
+    let data = file.read(mem, to_c(mem, path), 16777216)
+    let found = data != null && (if nonempty { data.len > 0 } else { str(view(data)) == expected })
+    release(mem)
+    found
+}
+
+pub fn wait_file(path: str, expected: str) {
+    wait_for(path, fn() => matches(path, expected, false))
+}
+
+pub fn wait_nonempty(path: str) { wait_for(path, fn() => matches(path, "", true)) }
+
+pub fn open_with(d: *way.Display, command: []str, options: []str) -> *way.Window {
+    let argv = vec.new(str, d.ctx.mem)
+    vec.push(argv, getenv(d.ctx, "JTERM_BIN"))
+    vec.append(argv, options)
+    if command.len > 0 {
+        vec.push(argv, "-e")
+        vec.append(argv, command)
+    }
+    let app = way.launch(d, vec.view(argv))
+    let w = way.window(d, "jterm", app)
+    way.sync(w)
+    w
+}
+
+pub fn open(d: *way.Display, command: []str) -> *way.Window { open_with(d, command, command[..0]) }
+pub fn shell(d: *way.Display) -> *way.Window {
+    open(d, [getenv(d.ctx, "JSH_BIN"), "--private", "--no-config"])
+}
+
+pub fn line(w: *way.Window, command: str) {
+    way.type_text(w, command)
+    way.key(w, "Return")
+}
+
+pub fn finish(w: *way.Window) {
+    line(w, "exit")
+    expect_equal(way.wait(w.app), 0)
+}
+
+// Only inspect children of this window's interactive shell. Processes may
+// exit between reading their parent and opening their own proc entry.
+fn proc(mem: *Arena, path: str) -> str {
+    let data = file.read(mem, to_c(mem, path), 65536)
+    if data == null { return "" }
+    trim(str(view(data)))
+}
+
+fn children(mem: *Arena, pid: str) -> str {
+    proc(mem, format(mem, f"/proc/{pid}/task/{pid}/children"))
+}
+
+fn running(mem: *Arena, pid: i64, name: str) -> bool {
+    for shell in words(children(mem, format(mem, f"{pid}"))) {
+        for child in words(children(mem, shell)) {
+            if proc(mem, format(mem, f"/proc/{child}/comm")) == name { return true }
+        }
+    }
+    false
+}
+
+fn program_present(w: *way.Window, name: str) -> bool {
+    let mem = arena()
+    let result = running(mem, w.app.pid, name)
+    release(mem)
+    result
+}
+
+pub fn program(w: *way.Window, name: str, present: bool) {
+    let label = format(w.display.ctx.mem, f"program {name} present={present}")
+    wait_for(label, fn() => program_present(w, name) == present)
+}

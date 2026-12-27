@@ -1,6 +1,6 @@
 # jterm 0.4.2
 
-[Manual](https://jihoop-lang.github.io/jterm/) · [한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
+[Manual](https://jihoop-lang.github.io/jterm/) · [한국어](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
 A Linux terminal emulator written in Jihoop. The standalone window runs
 one shell or program on its own pseudo-terminal (PTY). The `gui` library
@@ -17,32 +17,33 @@ its output visible and show its exit status.
 
 ![jsh in jterm 0.4.0 with the last Korean syllable under composition](examples/jterm.png)
 
-## Install with jpm
+## Install with Jihoop
 
-[jpm](https://github.com/jihoop-lang/jpm) installs a matching GitHub release
-or asks jbuild to compile the selected commit. Both paths use
-[release.jbuild](release.jbuild) to ship Nanum Gothic from the locked gui
-revision. Installing jterm needs no jway checkout or display tests.
+Use Git and a [Jihoop build from main](https://github.com/jihoop-lang/jihoop/tree/main).
+The catalog and installer were added after the `v0.19.0` tag.
+Jihoop builds the entry in [project.jhp](project.jhp) and installs Nanum Gothic
+from the locked gui revision. Installation needs no jway checkout.
 
 ```sh
-jpm install jterm --tag v0.4.2
-jterm
+jihoop install jterm
+jihoop tool run jterm
 ```
 
-Omit `--tag` to follow the default branch with `jpm update jterm`. Choose `--binary` to
-require a release or `--source` to build locally. Use Jihoop 0.19.0 and jbuild 0.3.0
-for source builds. This release uses gui 0.5.1 and tui 0.2.1.
+The first command is equivalent to
+`jihoop install https://github.com/jihoop-lang/jterm.git --branch main`.
+Run `jihoop tool update jterm` to rebuild from the latest commit on `main`.
+To install your own checkout, run `jihoop install .` in it.
+Add `$HOME/.local/bin` to PATH to run `jterm` directly with the default prefix.
 
 ## Build from source
 
-Run [jbuild](https://github.com/jihoop-lang/jbuild) from inside the jterm
-checkout. The first build fetches the compress, image, gui and tui releases
-specified in [jihoop.jihoop](jihoop.jihoop). [jihoop.lock](jihoop.lock)
-records the exact commits for offline builds.
+Run `jihoop build` in the jterm checkout to build the terminal with
+[build.jhp](build.jhp). The first build fetches compress, image, gui and tui.
+[jihoop.lock](jihoop.lock) records the exact commits for offline builds.
 `out/assets` points to the fonts in the selected gui checkout.
 
 ```sh
-jbuild build
+jihoop build
 ./out/jterm
 ```
 
@@ -51,7 +52,7 @@ histories without contacting GitHub. Run from the workspace root.
 
 ```sh
 (cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
-jbuild -C jterm build
+jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```
 
@@ -59,7 +60,7 @@ With no arguments jterm starts `$SHELL` or falls back to `/bin/sh`. To
 try the local jsh in a separate session, build it and specify its path.
 
 ```sh
-jbuild -C jsh build
+jihoop -C jsh build
 ./jterm/out/jterm -e ./jsh/out/jsh --private --no-config
 ```
 
@@ -128,7 +129,7 @@ The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.
 The main screen and its history share 1,024 rows. A cell holds up to
 32 bytes for a character cluster. For color emoji, install Noto Color Emoji
 and a compatible PangoCairo (`libpangocairo-1.0.so.0`). Run
-`jbuild test emoji/colors` to check rendering. Without color support,
+`jihoop test emoji/colors` to check rendering. Without color support,
 jterm tries Noto Emoji or Symbola outlines. Joined emoji may then show
 only the first component. jterm ignores title changes and remote clipboard
 writes.
@@ -168,7 +169,9 @@ while visible. The PTY reports grid pixels and answers CSI `14t` and `16t`.
 
 ## Embed a terminal
 
-Use `import jterm` in a gui application. The host owns the window, frame,
+In your gui application, run `jihoop add jterm` and use `import jterm`.
+Match the application's gui revision to jterm's (`v0.5.1` here) so both
+use the same window and event types. The host owns the window, frame,
 layout and focus. Give each session a zeroed `jterm.Terminal` and its own
 arena. The PTY, scrollback, selection and pending input are independent.
 The [standalone loop](src/main.jhp) and [offscreen example](tests/embedded.jhp)
@@ -199,33 +202,32 @@ Run specific cases from the workspace root. The PTY cases use local
 sockets and `/dev/ptmx`. Offscreen rendering needs Vulkan.
 
 ```sh
-jbuild -C jterm test --groups
-jbuild -C jterm test --show grid/reflow
-jbuild -C jterm test grid/reflow keys/composition pty/command
-jbuild -C jterm test pty/isolation render/embedded render/cells
-jbuild -C jterm test images render/images cli/imgcat
+jihoop -C jterm test --groups
+jihoop -C jterm test --show grid/reflow
+jihoop -C jterm test grid/reflow keys/composition pty/command
+jihoop -C jterm test pty/isolation render/embedded render/cells
+jihoop -C jterm test images render/images cli/imgcat
 ```
 
-The [test manifest](testing/jihoop.jihoop) uses workspace-only display helpers.
-The optional `headless` and `wayland` cases use the sibling jway repository,
-the workspace Jihoop Script, Vulkan and the normal terminal fonts and keymap.
-jbuild builds the private Wayland compositor automatically. Each case has
-its own home, display socket and input channel. Some cases also exercise
-Bash, Vim and tmux. Build the sibling programs for `shell` and `programs`.
+The [optional groups](tests/optional.jhp) `headless` and `wayland` use
+`automation.jhp` from a sibling `../jway` checkout, Vulkan and the normal
+terminal fonts and keymap. Tests build the private Wayland compositor
+automatically. Each case has its own home, display socket and input channel.
+The `programs` case exercises the tui gallery, Jihoop REPL and Vim. Some cases
+also use Bash and tmux. Build the sibling programs for `shell` and `programs`.
 
 ```sh
-jbuild -C jsh build
-jbuild -C tui build
-jbuild -C jpm build
-jbuild -C jterm test headless/shell headless/programs headless/clipboard
-jbuild -C jterm test headless/images
-jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
+jihoop -C jsh build
+jihoop -C tui build
+jihoop -C jterm test headless/shell headless/programs headless/clipboard
+jihoop -C jterm test headless/images
+jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```
 
-`jbuild -C jterm test wayland/input` checks ordinary key input and Korean
+`jihoop -C jterm test wayland/input` checks ordinary key input and Korean
 clipboard transfer with the compositor. `headless/clipboard` copies in both
-directions between two live jterm clients. `headless/mouse` uses a Script
-program in raw terminal mode to check the exact bytes delivered to the PTY.
+directions between two live jterm clients. `headless/mouse` uses a [Jihoop program](testing/mouse-reader.jhp)
+in raw terminal mode to check the exact bytes delivered to the PTY.
 
 Use `wayland/composition` to check preedit cancellation on focus loss and
 the PTY bytes after each commit. `wayland/resize` compares the whole 773×491
@@ -235,13 +237,13 @@ shared-memory paths. Only this last comparison needs EGL, GLES 2 and a GPU
 with linear DMA-BUF support.
 
 ```sh
-jbuild -C jterm test wayland/input wayland/composition wayland/resize
-jbuild -C jterm test wayland/window
+jihoop -C jterm test wayland/input wayland/composition wayland/resize
+jihoop -C jterm test wayland/window
 ```
 
 The optional `kwin` group uses a temporary home, a private D-Bus session,
-a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script 0.5.0 checks the
-socket peer PID and the virtual session before sending input. The input
+a virtual KWin Wayland output and Qt 6's `qdbus`. The [input helper](testing/kwin-keys.jhp)
+checks the socket peer PID and the virtual session before sending input. The input
 cases use Fcitx 5 or the IBus Wayland panel and the
 matching Hangul engine. The window case uses Spectacle and ImageMagick
 to compare the default and shared-memory frames at 988×668 and 508×360.
@@ -249,7 +251,7 @@ The resize case checks the pixels and PTY dimensions of a 773×491
 window before and after a fullscreen transition in that virtual session.
 
 ```sh
-jbuild -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
+jihoop -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
 ```
 
 `display/wayland` briefly opens a window on the current

@@ -1,0 +1,110 @@
+import "../../jway/automation.jhp" as way
+import "../testing/fixture.jhp" { headless }
+import "../testing/terminal.jhp" as term
+import "../testing/grid.jhp" as grid
+import std.result { Ok, Err }
+import std.task { Context, read }
+import std.testing { expect, expect_equal, fail }
+import std.text { contains, replace }
+
+// Pass Shift+Space through and exchange Korean text with the compositor.
+pub fn test_input(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["bash", "--noprofile", "--norc", "-c",
+            `for row in {1..26}; do printf '한%.0s' {1..46}; echo; done
+echo ready >ready; exec bash --noprofile --norc`])
+    term.wait_nonempty("ready")
+    way.drag(w, 340, 360, 500, 360, 1)
+    way.key(w, "Ctrl+Shift+c")
+    let value = way.clipboard_get(d)
+    expect(value != "" && replace(ctx.mem, value, "한", "") == "")
+    way.type_text(w, "echo")
+    way.key(w, "Shift+Space")
+    term.line(w, "gksrmf >typed")
+    term.wait_file("typed", "gksrmf\n")
+    way.clipboard_set(d, "echo 붙여넣기 >pasted")
+    way.sync(w)
+    let frame = way.info(w).frame
+    way.key(w, "Ctrl+Shift+v")
+    way.after(w, frame)
+    way.key(w, "Return")
+    term.wait_file("pasted", "붙여넣기\n")
+    term.finish(w)
+    way.close(d)
+}
+
+// Cancel preedit on focus loss and deliver only committed syllables to the PTY.
+pub fn test_composition(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", format(ctx.mem, f"{ctx.root}/testing/read-input")])
+    term.wait_nonempty("ready")
+    term.wait_file("result", "")
+    let caret = (13 * way.info(w).width + 15) * 4
+    let empty = way.wait_pixels(w, fn img => img[caret..caret + 4] == "\xc7\xe3\x8c\xff")
+    match way.try_text(w, "", "한", 1, 1) {
+        Err(message) => expect(contains(message, "rejected"))
+        Ok(_) => fail("accepted a cursor inside a UTF-8 code point")
+    }
+    way.text(w, "", "한", 3, 3)
+    way.wait_pixels(w, fn img => img != empty)
+    expect_equal(read(ctx, "result"), "")
+    way.blur(w)
+    match way.try_text(w, "잃음", "", -1, -1) {
+        Err(message) => expect(contains(message, "focus"))
+        Ok(_) => fail("committed to an unfocused window")
+    }
+    way.focus(w)
+    way.wait_pixels(w, fn img => img == empty)
+    expect_equal(read(ctx, "result"), "")
+
+    way.text(w, "한", "금", 0, 3)
+    term.wait_file("result", "한")
+    way.text(w, "", "글", 3, 3)
+    way.sync(w)
+    expect_equal(read(ctx, "result"), "한")
+    way.text(w, "글", "", -1, -1)
+    way.key(w, "Return")
+    term.wait_file("result", "한글\n")
+    term.line(w, "gksrmf")
+    expect_equal(way.wait(w.app), 0)
+    expect_equal(read(ctx, "result"), "한글\ngksrmf\n")
+    way.close(d)
+}
+
+// Restore the rendered grid and PTY dimensions after fullscreen.
+pub fn test_resize(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let g = grid.open(d, "session", 17, false)
+    grid.capture(g, 988, 668, 96, 28, false)
+    way.resize(g.window, 773, 491)
+    let small = grid.capture(g, 773, 491, 74, 20, false)
+    way.fullscreen(g.window, true)
+    grid.capture(g, 1280, 960, 125, 40, true)
+    way.fullscreen(g.window, false)
+    expect(small == grid.capture(g, 773, 491, 74, 20, false))
+    grid.finish(g)
+    expect_equal(read(ctx, "session.sizes"), "28 96\n20 74\n40 125\n20 74\n")
+    way.close(d)
+}
+
+// Compare DMA-BUF and shared-memory pixels at both terminal font sizes.
+pub fn test_window(ctx: *Context) {
+    headless(ctx, true)
+    var opts = zeroed(way.Options)
+    opts.dma = true
+    let d = way.open(ctx, 1280, 960, opts)
+    for size in [17, 9] {
+        let width = if size == 17 { 988 } else { 508 }
+        let height = if size == 17 { 668 } else { 360 }
+        let dma = grid.open(d, format(ctx.mem, f"dma-{size}"), size, true)
+        let pixels = grid.capture(dma, width, height, 96, 28, false)
+        grid.finish(dma)
+        let shared = grid.open(d, format(ctx.mem, f"shared-{size}"), size, false)
+        expect(pixels == grid.capture(shared, width, height, 96, 28, false))
+        grid.finish(shared)
+    }
+    way.close(d)
+}

@@ -1,0 +1,57 @@
+// The last cell of each row in output-grid contains a plus sign. A configure
+// or a WINCH may arrive before the next frame containing those glyphs.
+import "../../jway/automation.jhp" as way
+import "terminal.jhp" as term
+import std.arena { alloc_one }
+import std.task { set_env, write }
+import std.testing { expect, expect_equal }
+
+pub struct Grid {
+    window: *way.Window
+    name: str
+    dma: bool
+    cell_width: i64
+    cell_height: i64
+    sizes: str
+}
+
+pub fn open(d: *way.Display, name: str, size: i64, dma: bool) -> *Grid {
+    let ctx = d.ctx
+    let grid = alloc_one(Grid, ctx.mem)
+    set_env(ctx, "JIHOOP_GUI_SHM", if dma { "0" } else { "1" })
+    let command = format(ctx.mem, f"{ctx.root}/testing/output-grid")
+    grid.window = term.open_with(d, ["sh", command, name], ["--font-size", format(ctx.mem, f"{size}")])
+    grid.name = name
+    grid.dma = dma
+    grid.cell_width = if size == 17 { 10 } else { 5 }
+    grid.cell_height = if size == 17 { 23 } else { 12 }
+    grid
+}
+
+fn last_cell(g: *Grid, image: str, width: i64, height: i64, cols: i64, rows: i64) -> bool {
+    if image.len != width * height * 4 { return false }
+    let x = 14 + (cols - 1) * g.cell_width
+    let y = 12 + (rows - 1) * g.cell_height
+    for row in y..y + g.cell_height {
+        for col in x..x + g.cell_width {
+            let offset = (row * width + col) * 4
+            if image[offset..offset + 4] != image[..4] { return true }
+        }
+    }
+    false
+}
+
+pub fn capture(g: *Grid, width: i64, height: i64, cols: i64, rows: i64, fullscreen: bool) -> str {
+    let ctx = g.window.display.ctx
+    let frame = way.inspect(g.window, 0, width, height, 4000)
+    expect(frame.dma == g.dma && frame.fullscreen == fullscreen)
+    g.sizes = format(ctx.mem, f"{g.sizes}{rows} {cols}\n")
+    term.wait_file(format(ctx.mem, f"{g.name}.sizes"), g.sizes)
+    way.wait_pixels(g.window, fn img => last_cell(g, img, width, height, cols, rows))
+}
+
+pub fn finish(g: *Grid) {
+    let ctx = g.window.display.ctx
+    write(ctx, format(ctx.mem, f"{g.name}.exit"), "")
+    expect_equal(way.wait(g.window.app), 0)
+}

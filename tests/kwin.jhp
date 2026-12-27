@@ -1,0 +1,47 @@
+// KWin, the input method and the terminal share a private virtual display
+// and a fresh D-Bus session. tests/kwin checks the service owner PID.
+import "../testing/fixture.jhp" { desktop }
+import std.task { Context, read, run, write }
+import std.testing { expect, expect_equal }
+
+fn start(ctx: *Context, mode: str) {
+    ctx.timeout_ms = if mode == "fcitx" || mode == "ibus" { 25000 } else { 35000 }
+    run(ctx, ["dbus-run-session", "--", "sh", format(ctx.mem, f"{ctx.root}/tests/kwin"), mode])
+}
+
+fn input(ctx: *Context, mode: str) {
+    desktop(ctx)
+    start(ctx, mode)
+    expect_equal(read(ctx, "partial"), "한")
+    expect_equal(read(ctx, "result"), "한글\ngksrmf\n")
+}
+
+// Switch with Fcitx 5 on Wayland and deliver each committed syllable once.
+pub fn test_fcitx(ctx: *Context) { input(ctx, "fcitx") }
+
+// Switch with the IBus Wayland panel and retain only committed text in the PTY.
+pub fn test_ibus(ctx: *Context) { input(ctx, "ibus") }
+
+// Compare windowed pixels in default and shared-memory modes at two sizes.
+pub fn test_window(ctx: *Context) {
+    desktop(ctx)
+    start(ctx, "window")
+    for size in [17, 9] {
+        let normal = read(ctx, format(ctx.mem, f"default-{size}.rgb"))
+        expect(normal == read(ctx, format(ctx.mem, f"shared-{size}.rgb")))
+    }
+}
+
+// Restore pixels and PTY dimensions of an odd-width window after fullscreen.
+pub fn test_resize(ctx: *Context) {
+    desktop(ctx)
+    write(ctx, "small.js", `const w = workspace.activeWindow;
+const r = w.frameGeometry;
+w.frameGeometry = { x: r.x, y: r.y, width: r.width - 215, height: r.height - 177 };
+`)
+    write(ctx, "fullscreen.js", "workspace.activeWindow.fullScreen = true;")
+    write(ctx, "restore.js", "workspace.activeWindow.fullScreen = false;")
+    start(ctx, "resize")
+    expect_equal(read(ctx, "session.sizes"), "28 96\n20 74\n40 125\n20 74\n")
+    expect(read(ctx, "small.rgb") == read(ctx, "restored.rgb"))
+}

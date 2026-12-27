@@ -1,32 +1,31 @@
 # jterm 설치와 세션 설정
 
-## 릴리스 설치
+## Jihoop으로 설치하기
 
-[jpm](https://github.com/jihoop-lang/jpm)은 일치하는 GitHub 릴리스를 받거나
-jbuild에 선택한 커밋의 빌드를 요청합니다. 두 방식 모두
-[release.jbuild](../../release.jbuild)에 따라 고정된 gui 커밋의 나눔고딕 글꼴을
-포함합니다. jterm 설치에는 jway 저장소나 화면 테스트가 필요 없습니다.
+[Jihoop main 브랜치](https://github.com/jihoop-lang/jihoop/tree/main)에서 빌드한 컴파일러와
+Git을 준비하세요. 카탈로그와 설치 명령은 `v0.19.0` 태그 이후에 추가됐습니다.
+Jihoop은 [project.jhp](../../project.jhp)에 지정한 실행 파일을 빌드하고
+고정된 gui 버전의 나눔고딕 글꼴을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
 ```sh
-jpm install jterm --tag v0.4.2
-jterm
+jihoop install jterm
+jihoop tool run jterm
 ```
 
-설치할 때 `--tag`를 생략하면 `jpm update jterm`으로 기본 브랜치를 따라갑니다.
-릴리스만 받으려면 `--binary`를,
-직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에는 Jihoop 0.19.0과
-jbuild 0.3.0을 사용하세요. 이 버전은 gui 0.5.1과 tui 0.2.1을 사용합니다.
+첫 명령은 `jihoop install https://github.com/jihoop-lang/jterm.git --branch main`과 같습니다.
+`main` 브랜치에서 최신 코드를 받아 빌드하려면 `jihoop tool update jterm`을 실행하세요.
+로컬 소스를 설치하려면 jterm 저장소에서 `jihoop install .`을 실행하세요.
+기본 설치 경로인 `$HOME/.local/bin`을 PATH에 추가하면 `jterm`을 바로 실행할 수 있습니다.
 
 ## 소스 빌드와 프로그램 실행
 
-jterm 저장소 안에서 [jbuild](https://github.com/jihoop-lang/jbuild)를 실행합니다.
-처음 빌드할 때 [jihoop.jihoop](../../jihoop.jihoop)에 지정한 compress, image,
-gui, tui 릴리스를 받습니다. [jihoop.lock](../../jihoop.lock)은 오프라인 빌드에도
-같은 소스를 쓰도록 각 릴리스의 커밋을 기록합니다.
+jterm 저장소에서 `jihoop build`를 실행하면 [build.jhp](../../build.jhp)가
+터미널을 빌드합니다. 처음 빌드할 때 compress, image, gui, tui를 가져옵니다.
+[jihoop.lock](../../jihoop.lock)은 오프라인 빌드에도 같은 소스를 쓰도록 각 커밋을 기록합니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
 ```sh
-jbuild build
+jihoop build
 ./out/jterm
 ```
 
@@ -35,7 +34,7 @@ GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트�
 
 ```sh
 (cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
-jbuild -C jterm build
+jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```
 
@@ -45,7 +44,7 @@ jbuild -C jterm build
 로컬 jsh를 시험할 때는 아래처럼 빌드한 경로를 지정하면 됩니다.
 
 ```sh
-jbuild -C jsh build
+jihoop -C jsh build
 ./jterm/out/jterm -e ./jsh/out/jsh --private --no-config
 ```
 

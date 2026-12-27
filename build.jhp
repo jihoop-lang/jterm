@@ -1,0 +1,11 @@
+import std.build { Context, jihoop }
+import "development.jhp" as development
+
+// Build the terminal and link fonts from the selected gui revision.
+pub fn build(ctx: *Context) { development.build(ctx, "out") }
+
+// Build the private Wayland server used for display tests.
+pub fn compositor(ctx: *Context) { jihoop(ctx, ["-C", "../jway", "build", "--offline", ctx.opt]) }
+
+// Build the optional EGL importer for the private server.
+pub fn egl(ctx: *Context) { jihoop(ctx, ["-C", "../jway", "build", "egl", "--offline", ctx.opt]) }

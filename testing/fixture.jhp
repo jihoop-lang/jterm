@@ -1,0 +1,58 @@
+import "../development.jhp" as development
+import libjihoop.linux { os_file_info, os_mkdir }
+import std.string { to_c }
+import std.task { Context, cd, getenv, jihoop, set_env, unset_env }
+import std.testing { expect_equal }
+
+pub fn exists(ctx: *Context, path: str) -> bool {
+    os_file_info(to_c(ctx.mem, path), false).status == 0
+}
+
+// Share only immutable build products during one native test invocation.
+fn build_dir(ctx: *Context) -> str { if ctx.work.len > 0 { ctx.work } else { ctx.tmp } }
+
+pub fn terminal(ctx: *Context) -> str {
+    let dest = format(ctx.mem, f"{build_dir(ctx)}/terminal")
+    let bin = format(ctx.mem, f"{dest}/jterm")
+    if !exists(ctx, bin) { development.build(ctx, dest) }
+    bin
+}
+
+pub fn assets(ctx: *Context) {
+    terminal(ctx)
+    set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{build_dir(ctx)}/terminal/assets"))
+}
+
+pub fn desktop(ctx: *Context) {
+    let tmp = ctx.tmp
+    set_env(ctx, "JTERM_BIN", terminal(ctx))
+    set_env(ctx, "HOME", tmp)
+    set_env(ctx, "XDG_CONFIG_HOME", format(ctx.mem, f"{tmp}/config"))
+    set_env(ctx, "XDG_CACHE_HOME", format(ctx.mem, f"{tmp}/cache"))
+    set_env(ctx, "XDG_DATA_HOME", format(ctx.mem, f"{tmp}/data"))
+    let runtime = format(ctx.mem, f"{tmp}/run")
+    set_env(ctx, "XDG_RUNTIME_DIR", runtime)
+    set_env(ctx, "GSETTINGS_BACKEND", "memory")
+    set_env(ctx, "DBUS_SYSTEM_BUS_ADDRESS", format(ctx.mem, f"unix:path={tmp}/no-system-bus"))
+    for key in ["IBUS_ADDRESS", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY",
+        "JIHOOP_GUI_SHM", "JIHOOP_GUI_ASSETS", "JTERM_FONT", "BASH_ENV", "ENV", "TMUX", "TMUX_PANE"] {
+        unset_env(ctx, key)
+    }
+    expect_equal(os_mkdir(to_c(ctx.mem, runtime)), 0)
+    cd(ctx, tmp)
+}
+
+pub fn headless(ctx: *Context, dma: bool) {
+    let source: str = if dma { "examples/egl.jhp" } else { "examples/headless.jhp" }
+    let name: str = if dma { "jway-egl" } else { "jway" }
+    let server = format(ctx.mem, f"{build_dir(ctx)}/{name}")
+    if !exists(ctx, server) {
+        jihoop(ctx, ["-C", "../jway", "build", "--offline", ctx.opt, source, "-o", server])
+    }
+    set_env(ctx, if dma { "JWAY_EGL" } else { "JWAY" }, server)
+    set_env(ctx, "JSH_BIN", format(ctx.mem, f"{ctx.root}/../jsh/out/jsh"))
+    set_env(ctx, "TUI_BIN", format(ctx.mem, f"{ctx.root}/../tui/out/tui"))
+    set_env(ctx, "HISTFILE", "/dev/null")
+    set_env(ctx, "SHELL", "/bin/bash")
+    desktop(ctx)
+}

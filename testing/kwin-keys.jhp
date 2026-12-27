@@ -1,0 +1,121 @@
+// Only send input to the verified virtual KWin started by tests/kwin.
+import libjihoop.linux { os_millis, os_pause }
+import libjihoop.socket { connect_local, peer_pid }
+import std.arena as mem
+import std.socket_stream as stream
+import std.string { append, to_c }
+import std.task { Context, context, getenv, read, write }
+import std.testing { expect, expect_equal, fail }
+import std.text { split }
+
+struct Header { object: u32, opcode: u16, size: u16 }
+
+fn word(packet: *mem.Buffer, n: i64) {
+    var value = n as u32
+    mem.append(packet, (&value) as *u8, 4)
+}
+
+fn string(packet: *mem.Buffer, value: str) {
+    word(packet, value.len + 1)
+    append(packet, value)
+    mem.push(packet, 0)
+    while packet.len % 4 != 0 { mem.push(packet, 0) }
+}
+
+fn request(link: *stream.Stream, object: i64, opcode: i64, body: *mem.Buffer) {
+    var header = Header { object: object as u32, opcode: opcode as u16, size: (8 + body.len) as u16 }
+    expect(stream.send(link, (&header) as *u8, 8, -1))
+    expect(stream.send(link, body.data, body.len, -1))
+    body.len = 0
+}
+
+// Wait for wl_display.sync before binding the advertised v4 input interface.
+fn registry(link: *stream.Stream, body: *mem.Buffer) {
+    word(body, 2)
+    request(link, 1, 1, body)
+    word(body, 3)
+    request(link, 1, 0, body)
+    var global = 0
+    var text_input = false
+    let until = stream.deadline(2000)
+    while true {
+        expect(os_millis() <= until && stream.need(link, 8, until) == 1)
+        let header = *(stream.data(link) as *Header)
+        let size = header.size as i64
+        expect(size >= 8 && size % 4 == 0 && stream.need(link, size, until) == 1)
+        if header.object == 1 && header.opcode == 0 { fail("KWin rejected registry request") }
+        if header.object == 2 && header.opcode == 0 {
+            expect(size >= 24)
+            let words = (stream.data(link) + 8) as *u32
+            let len = words[1] as i64
+            expect(len >= 2 && size == 20 + ((len + 3) & -4))
+            let name = str(slice_from((words + 2) as *u8, len - 1))
+            let version = words[size / 4 - 3] as i64
+            if name == "org_kde_kwin_fake_input" && version >= 4 { global = words[0] as i64 }
+            if name == "zwp_text_input_manager_v3" { text_input = true }
+        }
+        stream.consume(link, size)
+        if header.object == 3 && header.opcode == 0 { break }
+    }
+    if global == 0 || !text_input { fail("virtual KWin needs text-input-v3 and fake_input v4") }
+    word(body, global)
+    string(body, "org_kde_kwin_fake_input")
+    word(body, 4)
+    word(body, 4)
+    request(link, 2, 0, body)
+    string(body, "jterm tests")
+    string(body, "Test a private virtual display")
+    request(link, 4, 0, body)
+}
+
+fn key(link: *stream.Stream, code: i64, down: bool) {
+    var packet = [4u32, (16 << 16 | 10) as u32, code as u32, down as u32]
+    expect(stream.send(link, (&packet) as *u8, 16, -1))
+    os_pause(15)
+}
+
+fn type_keys(link: *stream.Stream, codes: []i64) {
+    for code in codes { key(link, code, true); key(link, code, false) }
+}
+
+fn toggle(link: *stream.Stream, mode: str) {
+    let modifier = if mode == "fcitx" { 29 } else { 42 }
+    let trigger = if mode == "fcitx" { 36 } else { 57 }
+    key(link, modifier, true)
+    type_keys(link, [trigger])
+    key(link, modifier, false)
+    os_pause(150)
+}
+
+fn connect(ctx: *Context, link: *stream.Stream) {
+    let runtime = getenv(ctx, "XDG_RUNTIME_DIR")
+    expect(ctx.tmp != "" && runtime == format(ctx.mem, f"{ctx.tmp}/run"))
+    let path = format(ctx.mem, f"{runtime}/jterm")
+    let fd = connect_local(to_c(ctx.mem, path), path.len)
+    expect(stream.attach(ctx.mem, link, fd, 65536))
+    let pid = peer_pid(fd)
+    expect(pid > 0 && format(ctx.mem, f"{pid}") == ctx.args[0])
+    let argv = read(ctx, format(ctx.mem, f"/proc/{pid}/cmdline"))
+    for arg in split(argv, "\0") { if arg == "--virtual" { return } }
+    fail("expected a private virtual KWin process")
+}
+
+fn main(argc: i64, argv: **u8) {
+    let ctx = context(argc, argv)
+    expect_equal(ctx.args.len, 2)
+    let mode = ctx.args[1]
+    expect(mode == "fcitx" || mode == "ibus")
+    var link = zeroed(stream.Stream)
+    connect(ctx, &link)
+    registry(&link, mem.buffer(ctx.mem))
+    os_pause(200)
+    toggle(&link, mode)
+    type_keys(&link, [34, 37, 31, 19, 50, 30, 14, 33]) // 한금, Backspace, ㄹ
+    let until = os_millis() + 2000
+    while read(ctx, "result").len == 0 && os_millis() < until { os_pause(5) }
+    write(ctx, "partial", read(ctx, "result"))
+    type_keys(&link, [28])
+    toggle(&link, mode)
+    type_keys(&link, [34, 37, 31, 19, 50, 33, 28]) // gksrmf, Return
+    stream.close(&link)
+}

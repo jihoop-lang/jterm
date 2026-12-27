@@ -1,0 +1,11 @@
+import std.task { Context, jihoop }
+import std.testing { expect_dynamic_image }
+
+// Compile and inspect both Linux targets.
+pub fn test_linux(ctx: *Context) {
+    for target in ["x86_64", "aarch64"] {
+        let bin = format(ctx.mem, f"{ctx.tmp}/jterm-{target}")
+        jihoop(ctx, ["build", "--project", "--offline", "-O3", "--target", target, "-o", bin])
+        expect_dynamic_image(bin, target)
+    }
+}

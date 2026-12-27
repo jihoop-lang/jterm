@@ -23,7 +23,8 @@ fn finish(g: *grid.Grid, a: *mem.Arena) -> i64 {
     if ok { 0 } else { 99 }
 }
 
-pub fn inline_png() -> i64 {
+// Read OSC 1337 one byte at a time and reserve cell, pixel and percentage sizes.
+pub fn test_inline() -> i64 {
     let a = mem.arena()
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 20, 8)
@@ -46,7 +47,8 @@ pub fn inline_png() -> i64 {
     finish(&g, a)
 }
 
-pub fn kitty() -> i64 {
+// Query, transmit chunked and compressed pixels, crop, replace and delete by ID.
+pub fn test_kitty() -> i64 {
     let a = mem.arena()
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 12, 5)
@@ -77,7 +79,8 @@ pub fn kitty() -> i64 {
     finish(&g, a)
 }
 
-pub fn rejected() -> i64 {
+// Drop malformed and cancelled payloads and refuse file and shared memory transfers.
+pub fn test_rejected() -> i64 {
     let a = mem.arena()
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 10, 3)
@@ -112,7 +115,8 @@ pub fn rejected() -> i64 {
     finish(&g, a)
 }
 
-pub fn margins() -> i64 {
+// Preserve a full-width image across soft wrap and confine placement to scroll margins.
+pub fn test_margins() -> i64 {
     let a = mem.arena()
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 10, 7)
@@ -140,7 +144,8 @@ pub fn margins() -> i64 {
     finish(&g, a)
 }
 
-pub fn history() -> i64 {
+// Keep a placement with its text through scrolling, reflow and alternate screens.
+pub fn test_history() -> i64 {
     let a = mem.arena()
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 10, 4)
@@ -162,7 +167,8 @@ pub fn history() -> i64 {
     finish(&g, a)
 }
 
-pub fn quota() -> i64 {
+// Evict old images, clear the page and close during a transfer.
+pub fn test_quota() -> i64 {
     let a = mem.arena()
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 10, 3)

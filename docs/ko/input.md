@@ -41,6 +41,6 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 이전 출력을 합쳐 1,024행을 보관합니다. 한 칸에는 글자 하나를 이루는 UTF-8
 데이터를 최대 32바이트까지 저장합니다. 컬러 이모지를 보려면 Noto Color Emoji와
 호환되는 PangoCairo(`libpangocairo-1.0.so.0`)를 설치하세요.
-`jbuild test emoji/colors`로 표시를 확인할 수 있습니다. 컬러 표시가 불가능하면
+`jihoop test emoji/colors`로 표시를 확인할 수 있습니다. 컬러 표시가 불가능하면
 Noto Emoji나 Symbola의 윤곽선을 사용하며 연결된 이모지는 첫 요소만
 표시될 수 있습니다. 창 제목 변경과 원격 클립보드 쓰기 제어 문자열은 무시합니다.

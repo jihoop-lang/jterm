@@ -1,0 +1,218 @@
+import "../../jway/automation.jhp" as way
+import "../testing/fixture.jhp" { exists, headless }
+import "../testing/terminal.jhp" as term
+import std.task { Context, capture, getenv, jihoop, output, read, set_env, write }
+import std.testing { expect, expect_equal }
+import std.text { contains, lines }
+
+fn session(ctx: *Context) -> *way.Display {
+    headless(ctx, false)
+    way.session(ctx, 1280, 960)
+}
+
+// Run imgcat through a real PTY, play a GIF and erase it without losing shell input.
+pub fn test_images(ctx: *Context) {
+    headless(ctx, false)
+    set_env(ctx, "JIHOOP_GUI_SHM", "1")
+    let d = way.session(ctx, 988, 668)
+    let command: str = `printf "\033[?25l"; "$JTERM_BIN" --imgcat "$1" && read answer && test "$answer" = ok || exit 1`
+    let gallery = format(ctx.mem, f"{ctx.root}/examples/gallery.png")
+    let w = term.open(d, ["sh", "-c", command, "images", gallery])
+    // The gallery crosses several 16 KiB drain cycles.
+    let i = ((12 + 109) * 988 + 14 + 125) * 4
+    way.wait_pixels(w, fn img => img[i..i + 4] == "\xcb\xda\x8e\xff")
+    way.screenshot(d, "images.bmp")
+    term.line(w, "ok")
+    expect_equal(way.wait(w.app), 0)
+
+    let gif: str = "R0lGODlhAgACAIEAAAD/AB48Wv8AAAAA/yH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAAAgACAAAIBwAFABgQICAAIfkEAQMAAQAsAAAAAAIAAgCB////AAAAAAAAAAAACAYAAQgEEBAAOw=="
+    let show: str = `printf "\033]1337;File=inline=1;width=8:%s\007" "$1"; read a; printf "\033[2J\033[H"; read b; test "$b" = ok`
+    let live = term.open(d, ["sh", "-c", show, "gif", gif])
+    let start = (12 * 988 + 14) * 4
+    way.wait_pixels(live, fn img => img[start..start + 4] == "\x00\x00\xff\xff")
+    way.wait_pixels(live, fn img => img[start..start + 4] == "\xff\xff\xff\xff")
+    way.key(live, "Return")
+    way.wait_pixels(live, fn img => img[start..start + 4] == "\xc7\xe3\x8c\xff")
+    term.line(live, "ok")
+    expect_equal(way.wait(live.app), 0)
+    way.close(d)
+}
+
+// Pass Shift+Space through to jsh, recall history, resize, interrupt and build.
+pub fn test_shell(ctx: *Context) {
+    let d = session(ctx)
+    write(ctx, "project.jhp", `import std.package *
+pub fn project() = Package { name: "demo", version: "0.1.0", entry: "main.jhp" }
+`)
+    write(ctx, "main.jhp", `import std.io
+fn main() { io.println("built") }
+`)
+    let w = term.shell(d)
+    way.type_text(w, "echo")
+    way.key(w, "Shift+Space")
+    term.line(w, "gksrmf! >>result")
+    term.wait_file("result", "gksrmf!\n")
+    way.key(w, "Up")
+    way.key(w, "Return")
+    term.wait_file("result", "gksrmf!\ngksrmf!\n")
+    way.resize(w, 772, 490)
+    term.line(w, "stty size >dimensions")
+    term.wait_file("dimensions", "20 74\n")
+    term.line(w, "sleep 20")
+    term.program(w, "sleep", true)
+    way.key(w, "Ctrl+c")
+    term.program(w, "sleep", false)
+    term.line(w, `"$JIHOOP" build --offline`)
+    term.line(w, "./out/demo >done")
+    term.wait_file("done", "built\n")
+    term.finish(w)
+    way.close(d)
+}
+
+// Navigate the tui gallery, Jihoop REPL and Vim before returning to the shell.
+pub fn test_programs(ctx: *Context) {
+    let d = session(ctx)
+    let w = term.shell(d)
+    term.line(w, `"$TUI_BIN"`)
+    term.program(w, "tui", true)
+    for key in ["Right", "Left", "q"] { way.key(w, key) }
+    term.program(w, "tui", false)
+    term.line(w, `"$JIHOOP" repl --en >repl-log`)
+    term.wait_nonempty("repl-log")
+    term.line(w, "6 * 7")
+    term.line(w, ":quit")
+    term.line(w, "vi -u NONE -i NONE edited")
+    term.program(w, "vi", true)
+    expect(contains(read(ctx, "repl-log"), "42"))
+    way.type_text(w, "ijterm")
+    way.key(w, "Escape")
+    term.line(w, ":wq")
+    term.wait_file("edited", "jterm\n")
+    term.program(w, "vi", false)
+    term.line(w, "echo restored >done")
+    term.wait_file("done", "restored\n")
+    term.finish(w)
+    way.close(d)
+}
+
+// Exchange UTF-8 between two terminal windows and paste into bash.
+pub fn test_clipboard(ctx: *Context) {
+    let d = session(ctx)
+    let first = term.open(d, ["sh", "-c", `echo 한글; PS1="$ " exec bash --noprofile --norc`])
+    way.drag(first, 16, 21, 48, 21, 1)
+    way.key(first, "Ctrl+Shift+c")
+    expect_equal(way.clipboard_get(d), "한글")
+
+    let second = term.open(d, ["sh", "-c", `stty -echo -icanon; echo ready >ready; dd bs=1 count=6 status=none of=received
+echo "echo from clipboard $(cat received) >pasted"; echo ok >printed; exec cat`])
+    term.wait_nonempty("ready")
+    expect(!way.info(first).focused && way.info(second).focused)
+    let before = way.info(second).frame
+    way.key(second, "Ctrl+Shift+v")
+    term.wait_file("received", "한글")
+    term.wait_nonempty("printed")
+    way.after(second, before)
+    way.drag(second, 16, 21, 396, 21, 1)
+    way.key(second, "Ctrl+Shift+c")
+    way.sync(second)
+    term.wait_for("selection from second window", fn() => way.clipboard_get(d) == "echo from clipboard 한글 >pasted")
+    way.focus(first)
+    way.sync(first)
+    let frame = way.info(first).frame
+    way.key(first, "Ctrl+Shift+v")
+    way.after(first, frame)
+    way.key(first, "Return")
+    term.wait_file("pasted", "from clipboard 한글\n")
+    term.finish(first)
+    way.request_close(second)
+    way.wait(second.app)
+    way.close(d)
+}
+
+// Send SGR drag, wheel and modified buttons while keeping Shift-selection local.
+pub fn test_mouse(ctx: *Context) {
+    let reader = format(ctx.mem, f"{ctx.tmp}/reader")
+    jihoop(ctx, ["build", "--offline", ctx.opt, "testing/mouse-reader.jhp", "-o", reader])
+    let d = session(ctx)
+    let w = term.open(d, [reader])
+    term.wait_nonempty("ready")
+    way.motion(w, 36, 40)
+    way.click_button(w, "middle")
+    way.key_down(w, "Ctrl")
+    way.click_button(w, "right")
+    way.key_up(w, "Ctrl")
+    way.drag(w, 16, 17, 46, 18, 1)
+    way.scroll(w, -10, 0)
+    way.key_down(w, "Shift")
+    way.drag(w, 46, 18, 96, 18, 1)
+    way.key_up(w, "Shift")
+    way.type_text(w, "!")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "events"), "ESC[<1;3;2MESC[<1;3;2mESC[<18;3;2MESC[<18;3;2mESC[<0;1;1MESC[<32;4;1MESC[<0;4;1mESC[<64;4;1M!")
+}
+
+fn windows(ctx: *Context, socket: str) -> str {
+    capture(ctx, ["tmux", "-S", socket, "list-windows", "-F", "#{window_index}"])
+}
+
+// Create and switch tmux windows, resize the PTY and read Hangul from the pane.
+pub fn test_tmux(ctx: *Context) {
+    let d = session(ctx)
+    set_env(ctx, "GREETING", "안녕")
+    let socket = format(ctx.mem, f"{ctx.tmp}/mux")
+    write(ctx, "tmux.conf", "set -g exit-unattached on\n")
+    let w = term.open(d, ["tmux", "-S", socket, "-f", "tmux.conf", "new-session", "-s", "jterm"])
+    term.wait_for("tmux server", fn() => exists(ctx, socket) && output(ctx, ["tmux", "-S", socket, "has-session"]).code == 0)
+    term.line(w, "echo first >first")
+    term.wait_nonempty("first")
+    way.key(w, "Ctrl+b")
+    way.key(w, "c")
+    term.wait_for("second tmux window", fn() => windows(ctx, socket) == "0\n1\n")
+    term.line(w, "echo second >second")
+    term.wait_nonempty("second")
+    expect_equal(windows(ctx, socket), "0\n1\n")
+    way.resize(w, 772, 490)
+    term.wait_for("tmux pane resize", fn() =>
+        capture(ctx, ["tmux", "-S", socket, "display-message", "-p", "#{pane_height} #{pane_width}"]) == "19 74\n")
+    term.line(w, "stty size >size")
+    term.wait_file("size", "19 74\n")
+    term.line(w, "exit")
+    term.wait_for("first tmux window", fn() => windows(ctx, socket) == "0\n")
+    term.line(w, `echo "$GREETING" && echo ready >ready`)
+    term.wait_nonempty("ready")
+    let pane = capture(ctx, ["tmux", "-S", socket, "capture-pane", "-p"])
+    var greetings = 0
+    for line in lines(pane) { if line == "안녕" { greetings += 1 } }
+    expect_equal(greetings, 1)
+    term.finish(w)
+    way.close(d)
+}
+
+// Start SHELL, scroll after a burst of output and restore the initial font size.
+pub fn test_default(ctx: *Context) {
+    let d = session(ctx)
+    let w = term.open(d, ctx.args[..0])
+    term.line(w, `test -n "$BASH_VERSION" && echo bash >shell`)
+    term.wait_file("shell", "bash\n")
+    term.line(w, "seq 1 10000 && echo ready >ready")
+    term.wait_nonempty("ready")
+    way.key(w, "Shift+PageUp")
+    way.key(w, "Shift+PageDown")
+    way.key(w, "Ctrl+=")
+    term.line(w, "stty size >larger")
+    term.wait_file("larger", "26 87\n")
+    way.key(w, "Ctrl+0")
+    term.line(w, "stty size >reset")
+    term.wait_file("reset", "28 96\n")
+    term.finish(w)
+    way.close(d)
+}
+
+// Return the shell status while a background job keeps the slave PTY open.
+pub fn test_exit(ctx: *Context) {
+    let d = session(ctx)
+    let app = way.launch(d, [getenv(ctx, "JTERM_BIN"), "-e", "sh", "-c", "trap '' HUP\nsleep 4 &\nexit 23"])
+    expect_equal(way.wait_for(app, 3000), 23)
+    way.close(d)
+}

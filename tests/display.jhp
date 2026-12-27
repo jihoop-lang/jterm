@@ -1,0 +1,10 @@
+import "../testing/fixture.jhp" { terminal }
+import std.task { Context }
+import std.testing { expect_command, AnyOutput }
+
+// Open one window on the current desktop and preserve its child's exit code.
+pub fn test_wayland(ctx: *Context) {
+    ctx.timeout_ms = 15000
+    expect_command(ctx, [terminal(ctx), "-e", "sh", "-c", "echo 'jterm   안녕하세요'; sleep 0.35; exit 23"],
+        23, AnyOutput, AnyOutput)
+}

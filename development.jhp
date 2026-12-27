@@ -1,0 +1,10 @@
+// Keep local and installed binaries at the same depth relative to the fonts.
+import std.build { Context, capture, executable, run }
+import std.text { trim }
+
+pub fn build(ctx: *Context, dest: str) {
+    executable(ctx, "src/main.jhp", format(ctx.mem, f"{dest}/bin/jterm"))
+    let gui = trim(capture(ctx, [ctx.compiler, "path", "gui"]))
+    run(ctx, ["ln", "-sfnT", format(ctx.mem, f"{gui}/assets"), format(ctx.mem, f"{dest}/assets")])
+    run(ctx, ["ln", "-sfnT", "bin/jterm", format(ctx.mem, f"{dest}/jterm")])
+}

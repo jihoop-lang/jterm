@@ -1,8 +1,0 @@
-package "jterm" {
-    version "0.4.2"
-    entry "src/main.jhp"
-}
-dep compress git "https://github.com/jihoop-lang/compress.git" tag "v0.1.2"
-dep image git "https://github.com/jihoop-lang/image.git" tag "v0.2.2"
-dep gui git "https://github.com/jihoop-lang/gui.git" tag "v0.5.1"
-dep tui git "https://github.com/jihoop-lang/tui.git" tag "v0.2.1"

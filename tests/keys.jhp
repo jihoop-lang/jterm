@@ -15,7 +15,8 @@ fn roundtrip(buf: *mem.Buffer, code: i64, mods: i64, application: bool, expected
     used > 0 && used == buf.len && k.code == expected && k.mods == flags
 }
 
-pub fn encoding() -> i64 {
+// Round-trip modified navigation and editing keys through the tui decoder.
+pub fn test_encoding() -> i64 {
     let b = mem.buffer(mem.arena())
     if !roundtrip(b, 99, ui.CTRL, false, 99, tui.CTRL) ||
        !roundtrip(b, 32, ui.CTRL, false, 32, tui.CTRL) ||
@@ -35,7 +36,8 @@ pub fn encoding() -> i64 {
     0
 }
 
-pub fn composition() -> i64 {
+// Leave layout switching to the desktop and send only committed UTF-8 to the shell.
+pub fn test_composition() -> i64 {
     let b = mem.buffer(mem.arena())
     // When the system doesn't handle Shift+Space, it remains a space.
     keys.stroke(b, 32, ui.SHIFT, false)
@@ -53,7 +55,8 @@ pub fn composition() -> i64 {
     0
 }
 
-pub fn clipboard() -> i64 {
+// Join soft wraps, keep explicit breaks and filter embedded control characters.
+pub fn test_clipboard() -> i64 {
     let a = mem.arena()
     let b = mem.buffer(a)
     var g = zeroed(grid.Grid)
@@ -85,7 +88,8 @@ pub fn clipboard() -> i64 {
     0
 }
 
-pub fn mouse() -> i64 {
+// Report one-based SGR positions and enforce the legacy mouse coordinate limit.
+pub fn test_mouse() -> i64 {
     let b = mem.buffer(mem.arena())
     keys.mouse(b, true, 0, 0, 1, false, ui.CTRL)
     keys.mouse(b, true, 0, 255, 255, true, 0)

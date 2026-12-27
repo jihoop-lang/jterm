@@ -1,6 +1,8 @@
 # Embed a terminal in a gui window
 
-Use `import jterm` in a gui application. The host owns the window, frame,
+In your gui application, run `jihoop add jterm` and use `import jterm`.
+Match the application's gui revision to jterm's (`v0.5.1` here) so both
+use the same window and event types. The host owns the window, frame,
 layout and focus. Give each session a zeroed `jterm.Terminal` and its own
 arena. The PTY, scrollback, selection and pending input are independent.
 The [standalone loop](../src/main.jhp) and [offscreen example](../tests/embedded.jhp)

@@ -1,6 +1,6 @@
 # jterm 0.4.2
 
-[사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트 계획](build.jbuild)
+[사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트](tests/main.jhp) · [CI](ci.jhp)
 
 Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 단독으로 실행하면 창 하나에 가상
 터미널(PTY) 하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가
@@ -17,33 +17,32 @@ Jem의 터미널 패널에서도 같은 기능을 쓸 수 있습니다.
 
 ![jterm 0.4.0에서 jsh를 열고 마지막 한글 음절을 조합하는 화면](examples/jterm.png)
 
-## jpm으로 설치하기
+## Jihoop으로 설치하기
 
-[jpm](https://github.com/jihoop-lang/jpm)은 일치하는 GitHub 릴리스를 받거나
-jbuild에 선택한 커밋의 빌드를 요청합니다. 두 방식 모두
-[release.jbuild](release.jbuild)에 따라 고정된 gui 커밋의 나눔고딕 글꼴을
-포함합니다. jterm 설치에는 jway 저장소나 화면 테스트가 필요 없습니다.
+[Jihoop main 브랜치](https://github.com/jihoop-lang/jihoop/tree/main)에서 빌드한 컴파일러와
+Git을 준비하세요. 카탈로그와 설치 명령은 `v0.19.0` 태그 이후에 추가됐습니다.
+Jihoop은 [project.jhp](project.jhp)에 지정한 실행 파일을 빌드하고
+고정된 gui 버전의 나눔고딕 글꼴을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
 ```sh
-jpm install jterm --tag v0.4.2
-jterm
+jihoop install jterm
+jihoop tool run jterm
 ```
 
-설치할 때 `--tag`를 생략하면 `jpm update jterm`으로 기본 브랜치를 따라갑니다.
-릴리스만 받으려면 `--binary`를,
-직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에는 Jihoop 0.19.0과
-jbuild 0.3.0을 사용하세요. 이 버전은 gui 0.5.1과 tui 0.2.1을 사용합니다.
+첫 명령은 `jihoop install https://github.com/jihoop-lang/jterm.git --branch main`과 같습니다.
+`main` 브랜치에서 최신 코드를 받아 빌드하려면 `jihoop tool update jterm`을 실행하세요.
+로컬 소스를 설치하려면 jterm 저장소에서 `jihoop install .`을 실행하세요.
+기본 설치 경로인 `$HOME/.local/bin`을 PATH에 추가하면 `jterm`을 바로 실행할 수 있습니다.
 
 ## 소스에서 빌드하기
 
-jterm 저장소 안에서 [jbuild](https://github.com/jihoop-lang/jbuild)를 실행합니다.
-처음 빌드할 때 [jihoop.jihoop](jihoop.jihoop)에 지정한 compress, image,
-gui, tui 릴리스를 받습니다. [jihoop.lock](jihoop.lock)은 오프라인 빌드에도
-같은 소스를 쓰도록 각 릴리스의 커밋을 기록합니다.
+jterm 저장소에서 `jihoop build`를 실행하면 [build.jhp](build.jhp)가
+터미널을 빌드합니다. 처음 빌드할 때 compress, image, gui, tui를 가져옵니다.
+[jihoop.lock](jihoop.lock)은 오프라인 빌드에도 같은 소스를 쓰도록 각 커밋을 기록합니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
 ```sh
-jbuild build
+jihoop build
 ./out/jterm
 ```
 
@@ -52,7 +51,7 @@ GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트�
 
 ```sh
 (cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
-jbuild -C jterm build
+jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```
 
@@ -60,7 +59,7 @@ jbuild -C jterm build
 로컬 jsh를 시험할 때는 아래처럼 빌드한 경로를 지정하면 됩니다.
 
 ```sh
-jbuild -C jsh build
+jihoop -C jsh build
 ./jterm/out/jterm -e ./jsh/out/jsh --private --no-config
 ```
 
@@ -127,7 +126,7 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 이전 출력을 합쳐 1,024행을 보관합니다. 한 칸에는 글자 하나를 이루는 UTF-8
 데이터를 최대 32바이트까지 저장합니다. 컬러 이모지를 보려면 Noto Color Emoji와
 호환되는 PangoCairo(`libpangocairo-1.0.so.0`)를 설치하세요.
-`jbuild test emoji/colors`로 표시를 확인할 수 있습니다. 컬러 표시가 불가능하면
+`jihoop test emoji/colors`로 표시를 확인할 수 있습니다. 컬러 표시가 불가능하면
 Noto Emoji나 Symbola의 윤곽선을 사용하며 연결된 이모지는 첫 요소만
 표시될 수 있습니다. 창 제목 변경과 원격 클립보드 쓰기 제어 문자열은 무시합니다.
 
@@ -165,7 +164,9 @@ PNG, JPEG, GIF, BMP, QOI, 정지 무손실 WebP를 표시합니다. 이미지는
 
 ## 다른 창에 터미널 넣기
 
-gui 앱에서 `import jterm`으로 불러옵니다. 창, 프레임, 배치와 포커스는 앱이
+gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오세요.
+창과 이벤트 타입을 공유하려면 앱의 gui 버전을 jterm이 쓰는 버전(현재 `v0.5.1`)과
+맞추세요. 창, 프레임, 배치와 포커스는 앱이
 관리합니다. 각 세션에 0으로 초기화한 `jterm.Terminal`과 별도의 아레나를
 할당하세요. PTY, 이전 출력, 선택 영역과 대기 중인 입력은 세션마다 독립적입니다.
 [단독 실행 루프](src/main.jhp)와 [화면 없이 그리는 예제](tests/embedded.jhp)에서
@@ -196,33 +197,32 @@ gui 앱에서 `import jterm`으로 불러옵니다. 창, 프레임, 배치와 �
 `/dev/ptmx`를 사용하고 화면 없이 그리기를 검사할 때는 Vulkan이 필요합니다.
 
 ```sh
-jbuild -C jterm test --groups
-jbuild -C jterm test --show grid/reflow
-jbuild -C jterm test grid/reflow keys/composition pty/command
-jbuild -C jterm test pty/isolation render/embedded render/cells
-jbuild -C jterm test images render/images cli/imgcat
+jihoop -C jterm test --groups
+jihoop -C jterm test --show grid/reflow
+jihoop -C jterm test grid/reflow keys/composition pty/command
+jihoop -C jterm test pty/isolation render/embedded render/cells
+jihoop -C jterm test images render/images cli/imgcat
 ```
 
-[테스트용 매니페스트](testing/jihoop.jihoop)는 작업 공간의 화면 검사 도구를
-사용합니다. 선택 검사 `headless`와 `wayland`는 이웃한 jway 저장소, 작업 공간의 Jihoop
-Script, Vulkan과 평소에 쓰는 터미널 글꼴과 키맵을 사용합니다. jbuild가 전용
-Wayland 컴포지터를 자동으로 빌드합니다. 검사마다 홈 디렉터리와 화면 소켓,
-입력 채널이 분리됩니다. 일부 항목은 Bash, Vim, tmux도 사용합니다.
+[선택 검사](tests/optional.jhp) 중 `headless`와 `wayland`는 이웃한
+`../jway`의 `automation.jhp`, Vulkan, 터미널 글꼴과 키맵을 사용합니다.
+테스트가 전용 Wayland 컴포지터를 빌드하며 검사마다 홈 디렉터리와 화면 소켓,
+입력 채널이 분리됩니다. `programs`는 tui 갤러리와 Jihoop REPL, Vim을
+차례로 실행합니다. 일부 항목은 Bash와 tmux도 사용합니다.
 `shell`과 `programs`를 확인하려면 먼저 이웃한 프로그램을 빌드하세요.
 
 ```sh
-jbuild -C jsh build
-jbuild -C tui build
-jbuild -C jpm build
-jbuild -C jterm test headless/shell headless/programs headless/clipboard
-jbuild -C jterm test headless/images
-jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
+jihoop -C jsh build
+jihoop -C tui build
+jihoop -C jterm test headless/shell headless/programs headless/clipboard
+jihoop -C jterm test headless/images
+jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```
 
-`jbuild -C jterm test wayland/input`은 일반 키 입력과 컴포지터와의 한글
+`jihoop -C jterm test wayland/input`은 일반 키 입력과 컴포지터와의 한글
 클립보드 전송을 검사합니다. `headless/clipboard`는 실제 jterm 창 두 개 사이에서
-양방향으로 복사합니다. `headless/mouse`는 터미널을 raw 모드로 전환한 Script
-프로그램으로 PTY에 도착한 바이트를 대조합니다.
+양방향으로 복사합니다. `headless/mouse`는 터미널을 raw 모드로 전환한
+[Jihoop 프로그램](testing/mouse-reader.jhp)으로 PTY에 도착한 바이트를 대조합니다.
 
 `wayland/composition`은 포커스를 잃으면 조합이 취소되는지, 글자를
 확정할 때마다 어떤 바이트가 PTY에 도착하는지 검사합니다. `wayland/resize`는
@@ -232,13 +232,13 @@ jbuild -C jterm test headless/mouse headless/tmux headless/default headless/exit
 선형 DMA-BUF를 지원하는 GPU가 필요합니다.
 
 ```sh
-jbuild -C jterm test wayland/input wayland/composition wayland/resize
-jbuild -C jterm test wayland/window
+jihoop -C jterm test wayland/input wayland/composition wayland/resize
+jihoop -C jterm test wayland/window
 ```
 
 선택 검사 `kwin`은 임시 홈 디렉터리와 별도의 D-Bus 세션에서
 KWin의 가상 Wayland 화면과 Qt 6의 `qdbus`를 씁니다.
-Jihoop Script 0.5.0으로 소켓 상대 PID와 가상 세션을 확인한 뒤에만 입력을 보냅니다.
+[입력 도구](testing/kwin-keys.jhp)는 소켓 상대 PID와 가상 세션을 확인한 뒤에만 입력을 보냅니다.
 입력 검사에는 Fcitx 5 또는 IBus Wayland 패널과
 해당 한글 엔진이 필요합니다.
 창 검사에는 Spectacle과 ImageMagick을 사용해 988×668과 508×360 크기에서
@@ -247,7 +247,7 @@ Jihoop Script 0.5.0으로 소켓 상대 PID와 가상 세션을 확인한 뒤에
 복원한 뒤 화면과 PTY의 행·열 수가 같은지 비교합니다.
 
 ```sh
-jbuild -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
+jihoop -C jterm test kwin/fcitx kwin/ibus kwin/window kwin/resize
 ```
 
 `display/wayland`는 현재 데스크톱에 잠깐 창을 열고

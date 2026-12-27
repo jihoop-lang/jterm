@@ -1,6 +1,6 @@
 # Only run in the test plan's private D-Bus session and runtime directory.
-. "$JBUILD_ROOT/testing/input-method"
-test "$XDG_RUNTIME_DIR" = "$JBUILD_TMP/run"
+. "$JIHOOP_ROOT/testing/input-method"
+test "$XDG_RUNTIME_DIR" = "$JIHOOP_TEST_TMP/run"
 export XDG_SESSION_TYPE=wayland
 mode=$1
 set -- --virtual --socket jterm --width 1280 --height 960 --no-lockscreen --no-global-shortcuts --no-kactivities
@@ -9,7 +9,7 @@ if [ "$mode" = fcitx ]; then
     set -- "$@" --inputmethod "$(command -v fcitx5)"
 elif [ "$mode" = ibus ]; then
     export GDK_BACKEND=wayland
-    set -- "$@" --inputmethod "$JBUILD_ROOT/testing/ibus-wayland"
+    set -- "$@" --inputmethod "$JIHOOP_ROOT/testing/ibus-wayland"
 fi
 kwin_wayland "$@" >ime.log 2>&1 &
 daemon=$!
@@ -27,7 +27,7 @@ done
 test "$owner" = "$daemon"
 
 if [ "$mode" = fcitx ] || [ "$mode" = ibus ]; then
-    "$JTERM_BIN" -e sh "$JBUILD_ROOT/testing/read-input" >app.log 2>&1 &
+    "$JTERM_BIN" -e sh "$JIHOOP_ROOT/testing/read-input" >app.log 2>&1 &
     app=$!
     wait_file ready
     if [ "$mode" = fcitx ]; then
@@ -40,7 +40,7 @@ if [ "$mode" = fcitx ] || [ "$mode" = ibus ]; then
         test "$(ibus engine)" = hangul
     fi
     sleep 0.4
-    "$JIHOOP_SCRIPT" run --offline "$JBUILD_ROOT/testing/kwin-keys.jhps" -- "$daemon" "$mode"
+    "$JIHOOP" run --offline "$JIHOOP_ROOT/testing/kwin-keys.jhp" -- "$daemon" "$mode"
     wait "$app"
     app=
     exit 0
@@ -48,7 +48,7 @@ fi
 
 # Capture the client area after composition, including the final scanline.
 start_grid() {
-    JIHOOP_GUI_SHM=$3 "$JTERM_BIN" --font-size "$2" -e sh "$JBUILD_ROOT/testing/output-grid" "$1" >app.log 2>&1 &
+    JIHOOP_GUI_SHM=$3 "$JTERM_BIN" --font-size "$2" -e sh "$JIHOOP_ROOT/testing/output-grid" "$1" >app.log 2>&1 &
     app=$!
     wait_file "$1.sizes"
 }

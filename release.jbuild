@@ -1,3 +1,0 @@
-// Use the exact gui checkout that supplies the terminal's drawing code.
-tree "@gui/assets" "assets"
-copy "LICENSE" "LICENSE"

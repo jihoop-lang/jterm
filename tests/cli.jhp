@@ -1,0 +1,43 @@
+import "../testing/fixture.jhp" { exists, terminal }
+import std.task { Context, set_env, unset_env }
+import std.testing { expect, expect_command, AnyOutput, exact, includes }
+
+// Emit image data without a display and reject invalid input before writing.
+pub fn test_imgcat(ctx: *Context) {
+    let bin = terminal(ctx)
+    unset_env(ctx, "WAYLAND_DISPLAY")
+    expect_command(ctx, [bin, "--imgcat", "examples/gallery.png"], 0, includes("1337;File=inline=1:iVBORw0KGgo"), exact(""))
+    expect_command(ctx, [bin, "--imgcat", "README.md"], 1, exact(""), includes("cannot read image"))
+    expect_command(ctx, [bin, "--imgcat"], 2, AnyOutput, includes("Usage"))
+}
+
+// Explain direct command execution without opening a window.
+pub fn test_help(ctx: *Context) {
+    expect_command(ctx, [terminal(ctx), "--help"], 0, includes("[-e PROGRAM"), exact(""))
+}
+
+// Print the package version.
+pub fn test_version(ctx: *Context) {
+    expect_command(ctx, [terminal(ctx), "--version"], 0, exact("jterm 0.4.2\n"), exact(""))
+}
+
+// Reject a missing program.
+pub fn test_program(ctx: *Context) {
+    expect_command(ctx, [terminal(ctx), "-e"], 2, AnyOutput, includes("Usage"))
+}
+
+// Reject an unsupported font size.
+pub fn test_size(ctx: *Context) {
+    expect_command(ctx, [terminal(ctx), "--font-size", "49"], 2, AnyOutput, includes("Usage"))
+}
+
+// Cancel the pending command if window creation fails.
+pub fn test_startup(ctx: *Context) {
+    let bin = terminal(ctx)
+    set_env(ctx, "WAYLAND_DISPLAY", format(ctx.mem, f"{ctx.tmp}/missing"))
+    unset_env(ctx, "WAYLAND_SOCKET")
+    unset_env(ctx, "DISPLAY")
+    let path = format(ctx.mem, f"{ctx.tmp}/ran")
+    expect_command(ctx, [bin, "-e", "touch", path], 1, AnyOutput, includes("could not open a Wayland window"))
+    expect(!exists(ctx, path))
+}

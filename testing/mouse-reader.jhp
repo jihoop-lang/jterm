@@ -1,0 +1,26 @@
+// Record the SGR bytes delivered to a mouse-aware application.
+import std.arena as mem
+import std.io { put }
+import std.string { view }
+import std.task { context, write }
+import std.terminal { RawMode, raw, restore, wait_input, read_input }
+import std.testing { expect, expect_equal }
+import std.text { replace }
+
+fn main(argc: i64, argv: **u8) {
+    let ctx = context(argc, argv)
+    var mode = zeroed(RawMode)
+    expect_equal(raw(0, &mode), 0)
+    put(1, "\x1b[?1002h\x1b[?1006h")
+    write(ctx, "ready", "ready\n")
+    let data = mem.buffer(ctx.mem)
+    var block = zeroed([1024]u8)
+    while data.len == 0 || data.data[data.len - 1] != '!' {
+        expect(data.len < 65536 && wait_input(0, 5000) > 0)
+        let bytes = read_input(0, &block[0], block.len)
+        expect(bytes > 0)
+        mem.append(data, &block[0], bytes)
+    }
+    expect_equal(restore(&mode), 0)
+    write(ctx, "events", replace(ctx.mem, str(view(data)), "\x1b", "ESC"))
+}

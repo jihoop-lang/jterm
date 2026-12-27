@@ -18,7 +18,8 @@ fn received(fd: i64, expected: *u8) -> bool {
     used == length(expected) && equal(&data[0], expected)
 }
 
-pub fn command() -> i64 {
+// Run an executable from PATH on a controlling terminal with the final size and literal arguments.
+pub fn test_command() -> i64 {
     var vars: [6]*u8 = ["PATH=/absent:/bin", "TERM=dumb", "LINES=42", "COLORTERM=x", "NAME=ok", null]
     var args: [7]*u8 = ["sh", "-c", "test -t 0 && test -t 1 && test -t 2 && test -c /dev/tty || exit 45\nif test \"$LINES\" = 42; then exit 46; fi; stty size; printf '%s|%s|%s|%s|%s' \"$1\" \"$2\" \"$TERM\" \"$COLORTERM\" \"$NAME\"; exit 23", "probe", "한 글 $HOME", "", null]
     var p = zeroed(pty.Session)
@@ -33,7 +34,8 @@ pub fn command() -> i64 {
     0
 }
 
-pub fn isolation() -> i64 {
+// A second child inherits no master descriptor from the first session.
+pub fn test_isolation() -> i64 {
     let a = mem.arena()
     var vars: [2]*u8 = ["PATH=/bin", null]
     var first = zeroed(pty.Session)
@@ -51,7 +53,8 @@ pub fn isolation() -> i64 {
     if result == 0 { 0 } else { 3 }
 }
 
-pub fn hangup() -> i64 {
+// Keep a child's exit status when it closes its tty just before exiting.
+pub fn test_hangup() -> i64 {
     var args: [4]*u8 = ["sh", "-c", "exec </dev/null >/dev/null 2>&1; sleep 0.02; exit 37", null]
     var vars: [2]*u8 = ["PATH=/bin", null]
     var p = zeroed(pty.Session)
@@ -72,7 +75,8 @@ fn failed(name: *u8, expected: i64) -> bool {
     pty.finish(&p) == expected && code == expected
 }
 
-pub fn failures() -> i64 {
+// Distinguish missing and non-executable commands and cancel setup before exec.
+pub fn test_failures() -> i64 {
     if !failed("jterm-missing-command-34791", 127) { return 1 }
     if !failed("/bin", 126) { return 2 }
     var p = zeroed(pty.Session)

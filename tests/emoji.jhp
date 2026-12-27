@@ -1,0 +1,9 @@
+import "../testing/fixture.jhp" { assets }
+import std.task { Context, jihoop }
+
+// Preserve emoji colors across terminal styles and zoom.
+pub fn test_colors(ctx: *Context) {
+    assets(ctx)
+    ctx.timeout_ms = 30000
+    jihoop(ctx, ["run", "--offline", ctx.opt, "tests/render.jhp", "--", "emoji"])
+}

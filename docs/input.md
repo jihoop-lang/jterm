@@ -43,7 +43,7 @@ The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.
 The main screen and its history share 1,024 rows. A cell holds up to
 32 bytes for a character cluster. For color emoji, install Noto Color Emoji
 and a compatible PangoCairo (`libpangocairo-1.0.so.0`). Run
-`jbuild test emoji/colors` to check rendering. Without color support,
+`jihoop test emoji/colors` to check rendering. Without color support,
 jterm tries Noto Emoji or Symbola outlines. Joined emoji may then show
 only the first component. jterm ignores title changes and remote clipboard
 writes.

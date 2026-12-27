@@ -1,10 +1,10 @@
 # Only used by the virtual KWin tests on a private session bus.
 set -eu
-: "$JBUILD_TMP" "$JTERM_BIN" "$DBUS_SESSION_BUS_ADDRESS" "$XDG_RUNTIME_DIR"
+: "$JIHOOP_TEST_TMP" "$JTERM_BIN" "$DBUS_SESSION_BUS_ADDRESS" "$XDG_RUNTIME_DIR"
 unset JTERM_FONT JIHOOP_GUI_ASSETS BASH_ENV ENV TMUX TMUX_PANE
 unset XMODIFIERS GTK_IM_MODULE QT_IM_MODULE WAYLAND_DISPLAY WAYLAND_SOCKET IBUS_ADDRESS
 unset SESSION_MANAGER XDG_SESSION_ID XDG_CURRENT_DESKTOP KDE_FULL_SESSION
-export XDG_STATE_HOME="$JBUILD_TMP/state"
+export XDG_STATE_HOME="$JIHOOP_TEST_TMP/state"
 daemon=
 app=
 cleanup_input() {
@@ -28,7 +28,7 @@ trap 'exit 1' INT TERM
 
 fcitx_config() {
     mkdir -p "$XDG_CONFIG_HOME/fcitx5"
-    cp "$JBUILD_ROOT/testing/fcitx/config" "$JBUILD_ROOT/testing/fcitx/profile" "$XDG_CONFIG_HOME/fcitx5/"
+    cp "$JIHOOP_ROOT/testing/fcitx/config" "$JIHOOP_ROOT/testing/fcitx/profile" "$XDG_CONFIG_HOME/fcitx5/"
 }
 
 wait_file() {

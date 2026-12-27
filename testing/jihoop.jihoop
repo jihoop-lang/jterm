@@ -1,4 +1,0 @@
-package "jterm-tests" {
-    entry "kwin-keys.jhps"
-}
-dep jway path "../../jway"
