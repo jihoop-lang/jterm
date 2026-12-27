@@ -1,0 +1,159 @@
+// The standalone window owns the shortcut and prompt. Embedded terminals
+// continue to receive their host's keyboard, clipboard and IME events.
+import gui as ui
+import tui
+import "../mod.jhp" as term
+import "view.jhp" as view
+import "grid.jhp" as grid
+import "search.jhp" as search
+import std.arena as mem
+import std.bytes { ascii_lower }
+import std.utf8
+
+pub struct Prompt {
+    active: bool, matched: bool, paste: bool, discard: bool
+    field: view.View, input: *mem.Buffer, status: *mem.Buffer
+    finder: search.Finder
+}
+
+pub fn create(a: *mem.Arena) -> *Prompt {
+    let p = mem.alloc_one(Prompt, a)
+    p.field.pending = mem.buffer(a)
+    p.input = mem.buffer(a)
+    p.status = mem.buffer(a)
+    p
+}
+
+fn message(p: *Prompt, text: *u8) {
+    p.matched = false
+    p.status.len = 0
+    mem.append_string(p.status, text)
+}
+
+fn clear(p: *Prompt) {
+    p.discard = p.paste
+    p.input.len = 0
+    view.preedit(&p.field, null, 0, 0, 0)
+    message(p, "")
+}
+
+fn append(p: *Prompt, data: *u8, n: i64) {
+    if n <= 0 { message(p, "No text"); return }
+    if n > search.LIMIT - p.input.len { message(p, "512 byte limit"); return }
+    var i = 0
+    while i < n {
+        let cp = utf8.decode(data + i, n - i)
+        if !cp.valid || !tui.printable(cp.code) { message(p, "Use one line"); return }
+        i += cp.width
+    }
+    mem.append(p.input, data, n)
+    message(p, "")
+}
+
+fn reveal(g: *grid.Grid, hit: view.Selection) {
+    let top = -g.page.offset
+    if hit.start_y >= top && hit.end_y < top + g.rows { return }
+    let spare = g.rows - (hit.end_y - hit.start_y + 1)
+    let margin = if spare > 0 { spare / 2 } else { 0 }
+    g.page.offset = grid.clamp(margin - hit.start_y, 0, g.page.history)
+}
+
+fn submit(p: *Prompt, t: *term.Terminal, newer: bool) {
+    if p.field.pending.len != 0 || (p.paste && !p.discard) { return }
+    if p.input.len == 0 { message(p, "Type text"); return }
+    let anchor = if p.matched { t.view.selected } else { zeroed(view.Selection) }
+    let result = search.locate(&p.finder, &t.grid, p.input.data, p.input.len, anchor, newer)
+    if result.count == 0 { message(p, "No match"); return }
+    t.view.selected = result.selected
+    reveal(&t.grid, result.selected)
+    p.matched = true
+    p.status.len = 0
+    mem.append_int(p.status, result.index)
+    mem.push(p.status, '/')
+    mem.append_int(p.status, result.count)
+}
+
+fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
+    let c = if code < 128 { ascii_lower(code as u8) } else { 0 as u8 }
+    let shortcut = mods == (ui.CTRL | ui.SHIFT)
+    let toggle = shortcut && c == 'f'
+    if !p.active && !toggle { return false }
+    t.dirty = true
+    if toggle || code == 27 {
+        clear(p)
+        p.active = !p.active
+        t.view.selected.dragging = false
+        view.preedit(&t.view, null, 0, 0, 0)
+        ui.enable_text_input(t.window, if p.active { ui.PlainText } else { ui.TerminalText });
+    } else if shortcut && c == 'c' {
+        // Use the ordinary selection and clipboard path.
+        return false
+    } else if term.paste_key(code, mods) {
+        if !p.paste {
+            p.paste = ui.request_paste(t.window)
+            p.discard = false
+            if !p.paste { message(p, "No paste") }
+        }
+    } else if mods == ui.CTRL && c == 'u' { clear(p) }
+    else if code == 8 {
+        p.input.len = tui.previous(p.input.data, p.input.len)
+        message(p, "")
+    } else if code == 13 && (mods == 0 || mods == ui.SHIFT) { submit(p, t, mods == ui.SHIFT) }
+    else if (mods & (ui.CTRL | ui.ALT | ui.SUPER)) == 0 && code <= 0x10ffff && tui.printable(code) {
+        var bytes = zeroed([4]u8)
+        let n = utf8.encode(code, &bytes)
+        append(p, &bytes[0], n)
+    }
+    true
+}
+
+// Consume local input before terminal encoding, including clipboard
+// replies that arrive after Escape or after clearing the query.
+pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
+    match e {
+        ui.Stroke(code, mods) => { return key(p, t, code, mods) }
+        ui.Clipboard(data, n) => {
+            if !p.paste { return p.active }
+            if p.active && !p.discard { append(p, data, n); t.dirty = true }
+            p.paste = false
+            p.discard = false
+            return true
+        }
+        ui.Commit(data, n) => {
+            if !p.active { return false }
+            view.preedit(&p.field, null, 0, 0, 0)
+            append(p, data, n)
+            t.dirty = true
+            return true
+        }
+        ui.Preedit(data, n, start, end) => {
+            if !p.active { return false }
+            view.preedit(&p.field, data, n, start, end)
+            t.dirty = true
+            return true
+        }
+        ui.Focus(focused) => {
+            if !focused && p.active { view.preedit(&p.field, null, 0, 0, 0) }
+        }
+        ui.Click(_, _) => { return p.active }
+        ui.Release(_, _) => { return p.active && t.pressed == 0 }
+        ui.MouseButton(_, down, _, _) => { return p.active && (down || t.pressed == 0) }
+        ui.Motion(_, _) => { return p.active }
+        ui.Scroll(_, _) => { return p.active }
+        _ => {}
+    }
+    false
+}
+
+pub fn paint(p: *Prompt, t: *term.Terminal) -> bool {
+    if !p.active { return term.paint(t) }
+    // The session adjusts the selection during output and drops it on
+    // history eviction, resize and page changes. Never rescan per frame.
+    if p.matched {
+        if t.view.selected.active { reveal(&t.grid, t.view.selected) }
+        else { message(p, "") }
+    }
+    if !view.paint_search(t.window, &t.view, &t.grid, &p.field, p.input, mem.as_c_string(p.status)) { return false }
+    t.dirty = false
+    true
+}

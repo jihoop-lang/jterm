@@ -1,6 +1,7 @@
 import gui as ui
 import "../mod.jhp" as term
 import "view.jhp" as view
+import "find.jhp" as find
 import "base64.jhp" as base64
 import "transfer.jhp" as wire
 import "pictures.jhp" as pictures
@@ -14,20 +15,22 @@ const COLS = 96
 const ROWS = 28
 
 fn usage() -> *u8 {
-    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --imgcat FILE\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland terminal.\nUse -e or -- to run a program with its arguments.\nUse --imgcat inside jterm to print an inline image (PNG, JPEG, GIF, BMP, QOI, lossless WebP).\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
+    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --imgcat FILE\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland terminal.\nUse -e or -- to run a program with its arguments.\nUse --imgcat inside jterm to print an inline image (PNG, JPEG, GIF, BMP, QOI, lossless WebP).\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+F            Find text. Enter older, Shift+Enter newer, Esc close\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
 }
 
-fn run(w: *ui.Window, app: *term.Terminal) -> bool {
+fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena) -> bool {
+    let prompt = find.create(a)
     var next_frame = 0
     var watches = zeroed([2]PollFd)
     while !app.ended {
         let now = os_millis()
         if app.dirty && now >= next_frame {
-            if !ui.clear(w, 0) || !term.paint(app) || !ui.present(w) { return false }
+            if !ui.clear(w, 0) || !find.paint(prompt, app) || !ui.present(w) { return false }
             next_frame = now + 8
         }
         let wait = term.watch(app, &watches[0], if app.dirty { next_frame - now } else { -1 })
         let e = ui.poll_with_fds(w, wait, &watches[0], 2)
+        if find.capture(prompt, app, e) { continue }
         match e {
             ui.Quit => { return true }
             ui.Failed => { return false }
@@ -88,7 +91,7 @@ fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64) -> i64 {
             put(2, args[0])
             put(2, if rc == 127 { ": command not found\n" } else { ": cannot execute\n" })
         } else {
-            if !run(w, app) { rc = error("display or terminal I/O failed") }
+            if !run(w, app, a) { rc = error("display or terminal I/O failed") }
             let status = term.close(app)
             if rc == 0 { rc = status }
         }

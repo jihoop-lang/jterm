@@ -105,6 +105,7 @@ layout-aware keys still work.
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
 | Copy the selection or paste text | Ctrl+Shift+C or Ctrl+Shift+V. Shift+Insert also pastes. |
 | Read earlier output | Mouse wheel or Shift+PageUp and Shift+PageDown |
+| Find text in the standalone window | Ctrl+Shift+F, then Enter for older matches or Shift+Enter for newer ones |
 | Enlarge, shrink or reset the font | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
@@ -112,6 +113,21 @@ layout-aware keys still work.
 The clipboard accepts up to 256 KiB of UTF-8 text per transfer.
 Control bytes are filtered and bracketed paste is used when requested by
 the application. Pasting line breaks into a shell can run commands.
+
+### Find earlier output
+
+Press **Ctrl+Shift+F**, type `한글` and press **Enter**. jterm selects the
+newest occurrence. Press **Enter** again to look further back or **Shift+Enter**
+to move forward. Both directions wrap. The counter numbers matches from the
+oldest to the newest. **Ctrl+Shift+C** copies the selection. **Escape** closes
+Find and leaves the match selected.
+
+Type or paste a single line of up to 512 UTF-8 bytes. **Ctrl+U** clears the
+query. The program keeps running while the prompt takes input locally. Each
+search reads the current screen and its scrollback. Alternate screens have
+their own contents. Search is case-sensitive, matches whole characters and
+continues across automatically wrapped rows. Explicit line breaks separate
+matches. Embedded terminals keep their host's key bindings.
 
 ## Terminal behavior
 
@@ -209,6 +225,7 @@ sockets and `/dev/ptmx`. Offscreen rendering needs Vulkan.
 jihoop -C jterm test --groups
 jihoop -C jterm test --show grid/reflow
 jihoop -C jterm test grid/reflow keys/composition pty/command
+jihoop -C jterm test search
 jihoop -C jterm test pty/isolation render/embedded render/cells
 jihoop -C jterm test images render/images cli/imgcat
 ```
@@ -234,14 +251,16 @@ directions between two live jterm clients. `headless/mouse` uses a [Jihoop progr
 in raw terminal mode to check the exact bytes delivered to the PTY.
 
 Use `wayland/composition` to check preedit cancellation on focus loss and
-the PTY bytes after each commit. `wayland/resize` compares the whole 773×491
+the PTY bytes after each commit. `wayland/search` finds Hangul in scrollback,
+copies across a soft wrap and verifies that search input stays out of the PTY.
+`wayland/resize` compares the whole 773×491
 grid before and after fullscreen and checks all four PTY sizes.
 `wayland/window` compares the 17 px and 9 px grids through jway's EGL and
 shared-memory paths. Only this last comparison needs EGL, GLES 2 and a GPU
 with linear DMA-BUF support.
 
 ```sh
-jihoop -C jterm test wayland/input wayland/composition wayland/resize
+jihoop -C jterm test wayland/input wayland/composition wayland/search wayland/resize
 jihoop -C jterm test wayland/window
 ```
 

@@ -14,6 +14,7 @@ pub fn test_imgcat(ctx: *Context) {
 // Explain direct command execution without opening a window.
 pub fn test_help(ctx: *Context) {
     expect_command(ctx, [terminal(ctx), "--help"], 0, includes("[-e PROGRAM"), exact(""))
+    expect_command(ctx, [terminal(ctx), "--help"], 0, includes("Ctrl+Shift+F"), exact(""))
 }
 
 // Print the package version.

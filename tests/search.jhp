@@ -1,6 +1,9 @@
 import "../src/grid.jhp" as grid
 import "../src/view.jhp" as view
 import "../src/search.jhp" as search
+import "../src/find.jhp" as find
+import "../mod.jhp" as term
+import gui as ui
 import std.arena as mem
 import std.bytes { equal, length }
 
@@ -35,6 +38,11 @@ pub fn test_clusters() -> i64 {
     }
     let flag = latest(f, &g, "🇰🇷")
     if flag.selected.start_x != 5 || flag.selected.end_x != 6 || !copied(a, &g, flag.selected, "🇰🇷") { return 3 }
+    output(&g, "한\x1b[?7l\x1b[2;40H❤️")
+    if latest(f, &g, "ᄒ").count != 0 || latest(f, &g, "한").count != 1 { return 4 }
+    let clipped = latest(f, &g, "❤️")
+    if clipped.selected.start_x != 39 || clipped.selected.end_x != 39 ||
+        !copied(a, &g, clipped.selected, "❤️") { return 5 }
     mem.release(a)
     0
 }
@@ -121,6 +129,100 @@ pub fn test_limit() -> i64 {
     if next.index != 2 || next.selected.start_x != 1 || next.selected.end_x != 0 ||
         next.selected.end_y != next.selected.start_y + 1 { return 2 }
     if search.locate(f, &g, data, search.LIMIT + 1, next.selected, true).count != 0 { return 3 }
+    mem.release(a)
+    0
+}
+
+fn terminal(a: *mem.Arena) -> *term.Terminal {
+    let t = mem.alloc_one(term.Terminal, a)
+    t.window = mem.alloc_one(ui.Window, a)
+    t.view.pending = mem.buffer(a)
+    t.queue = mem.buffer(a)
+    grid.init(&t.grid, a, 8, 3)
+    t
+}
+
+fn send(p: *find.Prompt, t: *term.Terminal, e: ui.Event) {
+    if !find.capture(p, t, e) { term.event(t, e); }
+}
+
+// Follow matches across the live bottom and history without changing the child cursor.
+pub fn test_prompt() -> i64 {
+    let a = mem.arena()
+    let t = terminal(a)
+    let p = find.create(a)
+    output(&t.grid, "한글 1\r\na\r\nb\r\nc\r\nd\r\n한글 2")
+    let cursor = t.grid.page
+    send(p, t, ui.Stroke(70, ui.CTRL | ui.SHIFT))
+    send(p, t, ui.Preedit("하", 3, 3, 3))
+    send(p, t, ui.Stroke(13, 0))
+    if !p.active || p.field.pending.len != 3 || p.input.len != 0 || t.view.pending.len != 0 { return 1 }
+    send(p, t, ui.Commit("한", 3))
+    send(p, t, ui.Commit("글", 3))
+    send(p, t, ui.Stroke(13, 0))
+    if !p.matched || !equal(mem.as_c_string(p.status), "2/2") ||
+        t.view.selected.start_y != 2 || t.grid.page.offset != 0 { return 2 }
+    send(p, t, ui.Stroke(13, 0))
+    if !equal(mem.as_c_string(p.status), "1/2") || t.grid.page.offset != 3 ||
+        t.view.selected.start_y != -3 || !copied(a, &t.grid, t.view.selected, "한글") { return 3 }
+    send(p, t, ui.Stroke(13, ui.SHIFT))
+    if t.grid.page.offset != 0 || t.view.selected.start_y != 2 ||
+        t.grid.page.x != cursor.x || t.grid.page.y != cursor.y { return 4 }
+    send(p, t, ui.Stroke(27, 0))
+    if p.active || t.queue.len != 0 || !copied(a, &t.grid, t.view.selected, "한글") { return 5 }
+    // Ctrl+F still reaches the child. Hosts forwarding Ctrl+Shift+F
+    // directly to the embedded terminal keep the same encoding too.
+    send(p, t, ui.Stroke(102, ui.CTRL))
+    term.event(t, ui.Stroke(70, ui.CTRL | ui.SHIFT))
+    if !equal(mem.as_c_string(t.queue), "\x06\x06") || t.view.selected.active { return 6 }
+    mem.release(a)
+    0
+}
+
+// Keep search editing, IME, mouse reports and late clipboard transfers out of the PTY.
+pub fn test_capture() -> i64 {
+    let a = mem.arena()
+    let t = terminal(a)
+    let p = find.create(a)
+    t.grid.mouse = 1003
+    t.grid.sgr_mouse = true
+    send(p, t, ui.Stroke(102, ui.CTRL | ui.SHIFT))
+    send(p, t, ui.Preedit("한", 3, 0, 3))
+    send(p, t, ui.Focus(false))
+    if p.field.pending.len != 0 { return 1 }
+    send(p, t, ui.Focus(true))
+    send(p, t, ui.Commit("é👩‍💻", 14))
+    send(p, t, ui.Stroke(8, 0))
+    if !equal(mem.as_c_string(p.input), "é") { return 2 }
+    send(p, t, ui.Stroke(8, 0))
+    send(p, t, ui.Stroke(120, 0))
+    send(p, t, ui.Stroke(13, 0))
+    if !equal(mem.as_c_string(p.input), "x") || !equal(mem.as_c_string(p.status), "No match") { return 3 }
+    send(p, t, ui.Stroke(117, ui.CTRL))
+    send(p, t, ui.Commit(mem.alloc(a, search.LIMIT + 1), search.LIMIT + 1))
+    if p.input.len != 0 || !equal(mem.as_c_string(p.status), "512 byte limit") { return 4 }
+    p.paste = true
+    send(p, t, ui.Clipboard("two\nlines", 9))
+    if p.input.len != 0 || !equal(mem.as_c_string(p.status), "Use one line") { return 5 }
+    p.paste = true
+    send(p, t, ui.Clipboard("붙여", 6))
+    if !equal(mem.as_c_string(p.input), "붙여") || p.paste { return 6 }
+    p.paste = true
+    send(p, t, ui.Stroke(117, ui.CTRL))
+    send(p, t, ui.Clipboard("discard", 7))
+    if p.paste || p.input.len != 0 { return 9 }
+    send(p, t, ui.Stroke(99, ui.CTRL))
+    send(p, t, ui.Stroke(ui.UP, ui.ALT))
+    send(p, t, ui.Click(16, 20))
+    send(p, t, ui.Motion(42, 37))
+    send(p, t, ui.Release(42, 37))
+    send(p, t, ui.Scroll(0, -2560))
+    p.paste = true
+    send(p, t, ui.Stroke(27, 0))
+    send(p, t, ui.Clipboard("late\n", 5))
+    if p.paste || p.active || t.queue.len != 0 || t.view.selected.active { return 7 }
+    send(p, t, ui.Commit("ok", 2))
+    if !equal(mem.as_c_string(t.queue), "ok") { return 8 }
     mem.release(a)
     0
 }

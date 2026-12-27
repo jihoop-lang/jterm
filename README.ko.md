@@ -103,6 +103,7 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 | 선택 영역 복사 | Ctrl+Shift+C |
 | 붙여넣기 | Ctrl+Shift+V 또는 Shift+Insert |
 | 이전 출력 보기 | 마우스 휠 또는 Shift+PageUp, Shift+PageDown |
+| 독립 실행 창에서 문자열 찾기 | Ctrl+Shift+F를 누른 뒤 Enter로 이전 항목, Shift+Enter로 다음 항목 찾기 |
 | 글자 확대, 축소, 초기화 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 |
 | 실행 중인 명령 중단 | Ctrl+C |
 | 제목 표시줄이 없는 Wayland 창 이동 | 위쪽 여백 드래그 |
@@ -110,6 +111,21 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 클립보드는 한 번에 UTF-8 텍스트 256 KiB까지 처리합니다. 붙여넣을 때
 제어 문자를 거르고 프로그램이 요청하면 붙여넣기 시작과 끝을 표시합니다.
 셸에 여러 줄을 붙여넣으면 명령이 실행될 수 있습니다.
+
+### 이전 출력에서 찾기
+
+**Ctrl+Shift+F**를 누르고 `한글`을 입력한 다음 **Enter**를 누르면 가장 최근에
+출력된 항목이 선택됩니다. **Enter**를 다시 누르면 더 오래된 항목으로,
+**Shift+Enter**를 누르면 더 최근 항목으로 이동합니다. 양쪽 끝에서 반대편으로
+순환합니다. 검색 결과의 번호는 오래된 순서대로 매깁니다. **Ctrl+Shift+C**로
+선택 영역을 복사하세요. **Escape**를 누르면 선택 영역은 두고 검색창만 닫습니다.
+
+검색어는 UTF-8 기준 512바이트까지 한 줄로 입력하거나 붙여넣을 수 있습니다.
+**Ctrl+U**는 검색어를 지웁니다. 검색창에 입력한 내용은 실행 중인 프로그램에
+전달되지 않습니다. 검색할 때마다 현재 화면과 이전 출력 기록을 읽습니다.
+대체 화면에서는 해당 화면의 내용만 검색합니다. 대소문자를 구분하고 한 글자로
+표시되는 문자는 통째로 찾습니다. 자동으로 접힌 행은 이어서 검색하고 명시적인
+줄바꿈에서는 끊습니다. 내장 터미널은 호스트 프로그램의 단축키를 사용합니다.
 
 ## 터미널 동작
 
@@ -204,6 +220,7 @@ gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오�
 jihoop -C jterm test --groups
 jihoop -C jterm test --show grid/reflow
 jihoop -C jterm test grid/reflow keys/composition pty/command
+jihoop -C jterm test search
 jihoop -C jterm test pty/isolation render/embedded render/cells
 jihoop -C jterm test images render/images cli/imgcat
 ```
@@ -229,14 +246,16 @@ jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 [Jihoop 프로그램](testing/mouse-reader.jhp)으로 PTY에 도착한 바이트를 대조합니다.
 
 `wayland/composition`은 포커스를 잃으면 조합이 취소되는지, 글자를
-확정할 때마다 어떤 바이트가 PTY에 도착하는지 검사합니다. `wayland/resize`는
+확정할 때마다 어떤 바이트가 PTY에 도착하는지 검사합니다. `wayland/search`는 이전
+출력에서 한글을 찾고, 자동으로 접힌 행을 이어서 복사하고, 검색어가 PTY에
+전달되지 않는지 확인합니다. `wayland/resize`는
 전체 화면 전환 전후 773×491 크기의 전체 격자와 네 단계의 PTY 크기를
 비교합니다. `wayland/window`는 글꼴 크기 17 px과 9 px에서 jway의 EGL
 경로와 공유 메모리 경로를 비교합니다. 이 중 마지막 검사에만 EGL, GLES 2,
 선형 DMA-BUF를 지원하는 GPU가 필요합니다.
 
 ```sh
-jihoop -C jterm test wayland/input wayland/composition wayland/resize
+jihoop -C jterm test wayland/input wayland/composition wayland/search wayland/resize
 jihoop -C jterm test wayland/window
 ```
 

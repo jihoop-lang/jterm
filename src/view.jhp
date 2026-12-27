@@ -3,6 +3,7 @@ import "grid.jhp" as grid
 import "boxes.jhp" as boxes
 import tui
 import std.arena as mem
+import std.bytes { length }
 import std.env
 import libjihoop.linux { os_millis }
 
@@ -210,18 +211,17 @@ pub fn preedit(v: *View, data: *u8, bytes: i64, start: i64, end: i64) {
 
 // Keep the active segment visible near the right margin, without wrapping
 // into the application's next row or splitting a double-width character.
-fn draw_preedit(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
+fn draw_preedit(w: *ui.Window, v: *View, cursor_x: i64, y: i64, cols: i64) -> bool {
     let b = v.pending
-    let y = g.page.y
-    let shift = grid.clamp(v.caret - g.cols + 1, 0, grid.clamp(v.columns - g.cols, 0, v.columns))
-    let x = grid.clamp(g.page.x, 0, grid.clamp(g.cols - v.columns, 0, g.cols)) - shift
+    let shift = grid.clamp(v.caret - cols + 1, 0, grid.clamp(v.columns - cols, 0, v.columns))
+    let x = grid.clamp(cursor_x, 0, grid.clamp(cols - v.columns, 0, cols)) - shift
     let first = if v.anchor < v.caret { v.anchor } else { v.caret }
     let last = if v.anchor > v.caret { v.anchor } else { v.caret }
     var i = 0
     var col = 0
-    while i < b.len && x + col < g.cols {
+    while i < b.len && x + col < cols {
         let glyph = tui.glyph(b.data + i, b.len - i)
-        if x + col >= 0 && x + col + glyph.cells <= g.cols {
+        if x + col >= 0 && x + col + glyph.cells <= cols {
             let r = bounds(v, x + col, y, glyph.cells)
             let bg = if col >= first && col < last { SELECT } else { 0x23453f }
             if !ui.fill(w, r, bg) || !line(w, r, r.height - 2, ACCENT) { return false }
@@ -232,7 +232,7 @@ fn draw_preedit(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     }
     if v.caret >= 0 && v.caret == v.anchor {
         let r = bounds(v, x + v.caret, y, 1)
-        let dx = if x + v.caret == g.cols { -2 } else { 0 }
+        let dx = if x + v.caret == cols { -2 } else { 0 }
         if !ui.fill(w, ui.rect(r.x + dx, r.y + 2, 2, r.height - 4), ACCENT) { return false }
     }
     true
@@ -280,11 +280,11 @@ fn draw_images(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     ui.unclip(w) && ok
 }
 
-fn cells(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
+fn cells(w: *ui.Window, v: *View, g: *grid.Grid, input: bool) -> bool {
     let p = &g.page
     let selection = ordered(v.selected)
-    let composing = v.focused && p.offset == 0 && v.pending.len != 0
-    let cursor = !g.hidden && p.offset == 0 && !composing
+    let composing = input && v.focused && p.offset == 0 && v.pending.len != 0
+    let cursor = input && !g.hidden && p.offset == 0 && !composing
     var y = 0
     while y < g.rows {
         let source = y - p.offset
@@ -306,8 +306,8 @@ fn cells(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
         y += 1
     }
     if !draw_images(w, v, g) { return false }
-    if composing && !draw_preedit(w, v, g) { return false }
-    if v.focused { ui.text_cursor(w, bounds(v, p.x, p.y, 1)) }
+    if composing && !draw_preedit(w, v, p.x, p.y, g.cols) { return false }
+    if input && v.focused { ui.text_cursor(w, bounds(v, p.x, p.y, 1)) }
     if p.offset > 0 {
         let h = g.rows * v.ch
         let thumb = grid.clamp(h * g.rows / (g.rows + p.history), 12, h)
@@ -321,7 +321,67 @@ fn cells(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
 // pointer hit testing, the grid, the scrollbar and the IME rectangle.
 pub fn paint(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     if !ui.clip(w, v.area) { return false }
-    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g)
+    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g, true)
+    ui.unclip(w) && ok
+}
+
+fn label(w: *ui.Window, v: *View, text: *u8, n: i64, start: i64, color: i64) -> bool {
+    var col = start
+    var i = 0
+    while i < n {
+        let glyph = tui.glyph(text + i, n - i)
+        if col >= 0 && glyph.safe && !ui.cell_text(w, v.regular, bounds(v, col, 0, glyph.cells),
+            text + i, glyph.bytes, color) { return false }
+        i += glyph.bytes
+        col += glyph.cells
+    }
+    true
+}
+
+// Overlay one edge instead of resizing the PTY. Keep the selected row
+// visible at the live bottom and at the oldest edge of scrollback.
+fn search_bar(w: *ui.Window, v: *View, g: *grid.Grid, field: *View, query: *mem.Buffer, status: *u8) -> bool {
+    field.regular = v.regular
+    set_size(field, grid.clamp(v.regular.pixels, 12, if v.area.width < 300 { 12 } else { 17 }))
+    let height = field.ch + 8
+    let bottom = v.area.y + v.area.height - height
+    let last = v.selected.end_y + g.page.offset
+    let cover = v.selected.active && v.area.y + PAD_Y + (last + 1) * v.ch > bottom
+    let y = if cover { v.area.y } else { bottom }
+    if !ui.fill(w, ui.rect(v.area.x, y, v.area.width, height), 0x202e43) { return false }
+    field.area = ui.rect(v.area.x, y + 4 - PAD_Y, v.area.width, height)
+    let cols = (v.area.width - 2 * PAD_X) / field.cw
+    if !label(w, field, "Find", 4, 0, ACCENT) { return false }
+    var right = cols
+    let hint = "Enter Older   Shift+Enter Newer   Esc Close"
+    let extra = length(hint)
+    let n = length(status)
+    let width = tui.width(query.data, query.len)
+    if cols >= n + extra + 22 && cols >= width + field.columns + n + extra + 13 {
+        right -= extra
+        if !label(w, field, hint, extra, right, 0xa6b8ce) { return false }
+        right -= 3
+    }
+    if n > 0 && right >= n + 10 {
+        right -= n
+        if !label(w, field, status, n, right, 0xffd285) { return false }
+        right -= 2
+    }
+    field.area.x += 6 * field.cw
+    let room = grid.clamp(right - 6, 1, cols)
+    let cursor = grid.clamp(room - field.columns - 1, 0, width)
+    if !label(w, field, query.data, query.len, cursor - width, 0xf7faff) { return false }
+    if !v.focused { return true }
+    let caret = grid.clamp(cursor + field.caret, cursor, room - 1)
+    ui.text_cursor(w, bounds(field, caret, 0, 1))
+    if field.pending.len > 0 { return draw_preedit(w, field, cursor, 0, room) }
+    let r = bounds(field, cursor, 0, 1)
+    ui.fill(w, ui.rect(r.x, r.y + 2, 2, r.height - 4), ACCENT)
+}
+
+pub fn paint_search(w: *ui.Window, v: *View, g: *grid.Grid, field: *View, query: *mem.Buffer, status: *u8) -> bool {
+    if !ui.clip(w, v.area) { return false }
+    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g, false) && search_bar(w, v, g, field, query, status)
     ui.unclip(w) && ok
 }
 
