@@ -1,6 +1,7 @@
 import "../src/grid.jhp" *
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
+import std.testing { expect, expect_equal }
 
 fn send(g: *Grid, s: *u8) {
     var i = 0
@@ -25,6 +26,39 @@ pub fn test_unicode() -> i64 {
     send(&g, "\x1b[2;1H\x1b[X")
     if at(&g, 1, 1).width != 1 || !has(&g, 0, 1, "") { return 4 }
     0
+}
+
+// Grow a one-cell base in insert mode without dropping the end of the row.
+pub fn test_insert_width() {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 8, 3)
+    send(&g, "ABC글D\r\x1b[4h❤️")
+    expect(has(&g, 0, 0, "❤️"))
+    expect_equal(g.page.x, 2)
+    expect(at(&g, 1, 0).width == 0)
+    expect(has(&g, 2, 0, "A") && has(&g, 5, 0, "글") && has(&g, 7, 0, "D"))
+    send(&g, "\x1b[b")
+    expect(has(&g, 2, 0, "❤️") && has(&g, 4, 0, "A") && has(&g, 6, 0, "C"))
+    expect(has(&g, 7, 0, ""))
+    send(&g, "\r\nabcdef\r🇰🇷")
+    expect(has(&g, 0, 1, "🇰🇷") && has(&g, 2, 1, "a") && has(&g, 7, 1, "f"))
+}
+
+// Wrap a promoted glyph onto the next row, or clip it at a fixed margin.
+pub fn test_margin_width() {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 5, 3)
+    send(&g, "\x1b[2;1Habc\x1b[H\x1b[4h1234❤️")
+    expect(wrapped(&g, 0) && has(&g, 4, 0, ""))
+    expect(has(&g, 0, 1, "❤️") && has(&g, 2, 1, "a") && has(&g, 4, 1, "c"))
+    expect(g.page.x == 2 && g.page.y == 1)
+    send(&g, "\x1b[4l\x1b[?7l\r\n1234❤️")
+    expect(has(&g, 4, 2, "❤️") && at(&g, 4, 2).width == 1)
+    expect(!wrapped(&g, 2) && g.page.x == 4 && g.page.y == 2)
+    // Repeating it where there is space should use its full width.
+    send(&g, "\r\x1b[b")
+    expect(has(&g, 0, 2, "❤️") && at(&g, 1, 2).width == 0)
+    expect_equal(g.page.x, 2)
 }
 
 // Interpret ANSI, indexed, RGB and inverse styles across fragments.

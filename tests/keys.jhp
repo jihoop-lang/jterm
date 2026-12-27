@@ -85,6 +85,11 @@ pub fn test_clipboard() -> i64 {
     b.len = 0
     mem.append(b, mem.alloc(a, ui.CLIPBOARD_LIMIT), ui.CLIPBOARD_LIMIT)
     if view.copy_selection(&v, &g, b) || b.len != 0 { return 6 }
+    // A variation selector arriving at the margin is still part of the selection.
+    let margin = "\x1b[?7l\x1b[2;4H❤️"
+    grid.feed(&g, margin, length(margin))
+    v.selected = view.Selection { active: true, dragging: false, start_x: 3, start_y: 1, end_x: 3, end_y: 1 }
+    if !view.copy_selection(&v, &g, b) || !equal(mem.as_c_string(b), "❤️") { return 8 }
     0
 }
 

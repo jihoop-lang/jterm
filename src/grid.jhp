@@ -297,12 +297,10 @@ fn wrap_line(g: *Grid) {
     newline(g)
 }
 
-fn place(g: *Grid, c: Cell) {
+// The caller has made room at the cursor, including any insert-mode shift.
+fn store_cell(g: *Grid, c: Cell) {
     let p = &g.page
     let width = c.width as i64
-    if g.autowrap && (p.wrap || p.x + width > g.cols) { wrap_line(g) }
-    if p.x + width > g.cols { return }
-    if g.insert { shift(g, width) }
     if g.art.count > 0 { erase_images(g, p.y, p.x, p.x + width) }
     let r = row(p, p.y)
     if r.cells[p.x].width != 1 || width == 2 { clear_line(r, p.x, p.x + width, g.ink.bg) }
@@ -314,6 +312,15 @@ fn place(g: *Grid, c: Cell) {
     g.last = c
     p.x += width
     if p.x >= g.cols { p.x = g.cols - 1; p.wrap = true }
+}
+
+fn place(g: *Grid, c: Cell) {
+    let p = &g.page
+    let width = c.width as i64
+    if g.autowrap && (p.wrap || p.x + width > g.cols) { wrap_line(g) }
+    if p.x + width > g.cols { return }
+    if g.insert { shift(g, width) }
+    store_cell(g, c)
 }
 
 // A read can end anywhere, even between a base and its combining marks.
@@ -331,15 +338,25 @@ fn extend(g: *Grid, s: *u8, n: i64) -> bool {
     let glyph = tui.glyph(&c.text[0], used + n)
     if glyph.bytes != used + n && !(tui.scalar(s, n) == 0x200d && c.width == 2) { return false }
     c.bytes = (used + n) as u8
-    if glyph.cells > c.width as i64 {
-        c.width = 2
-        erase(g, p.y, x, x + 1)
-        p.x = x
-        p.wrap = false
-        place(g, c)
-    } else {
+    let fits = x + glyph.cells <= g.cols
+    if glyph.cells == c.width as i64 || (!fits && !g.autowrap) {
+        // A cluster clipped at the margin keeps its bytes for selection.
+        // REP can still use the full width when it has room.
         *prev = c
         g.last = c
+        g.last.width = glyph.cells as u8
+        return true
+    }
+    c.width = glyph.cells as u8
+    if !fits {
+        // The base no longer fits. Insert the entire cluster on the next row.
+        erase(g, p.y, x, x + 1)
+        place(g, c)
+    } else {
+        // In insert mode the base already shifted the suffix by one cell.
+        if g.insert { shift(g, 1) }
+        p.x = x
+        store_cell(g, c)
     }
     true
 }
