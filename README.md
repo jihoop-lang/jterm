@@ -30,7 +30,7 @@ jterm
 ```
 
 Omit `--tag` to follow the default branch with `jpm update jterm`. Choose `--binary` to
-require a release or `--source` to build locally. Use Jihoop 0.19.0 and jbuild 0.2.1
+require a release or `--source` to build locally. Use Jihoop 0.19.0 and jbuild 0.3.0
 for source builds. This release uses gui 0.5.1 and tui 0.2.1.
 
 ## Build from source
