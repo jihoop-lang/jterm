@@ -8,8 +8,8 @@ pub fn project() = Package {
 
 pub fn dependencies() = [
     git("compress", "https://github.com/jihoop-lang/compress.git", tag("v0.1.2")),
-    git("image", "https://github.com/jihoop-lang/image.git", tag("v0.2.2")),
-    git("gui", "https://github.com/jihoop-lang/gui.git", tag("v0.5.1")),
+    git("image", "https://github.com/jihoop-lang/image.git", rev("b3a15a0487ecc7c976ad25b674f3c7cc2da2cac2")),
+    git("gui", "https://github.com/jihoop-lang/gui.git", tag("v0.6.0")),
     git("tui", "https://github.com/jihoop-lang/tui.git", tag("v0.2.1")),
 ]
 

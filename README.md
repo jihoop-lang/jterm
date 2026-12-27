@@ -19,7 +19,7 @@ its output visible and show its exit status.
 
 ## Install with Jihoop
 
-Use Git and [Jihoop 0.20.0](https://jihoop-lang.github.io/jihoop/#install) or later.
+Use Git and [Jihoop 0.20.1](https://jihoop-lang.github.io/jihoop/#install) or later.
 Jihoop builds the entry in [project.jhp](project.jhp) and installs Nanum Gothic
 from the locked gui revision. Installation needs no jway checkout.
 
@@ -169,7 +169,7 @@ while visible. The PTY reports grid pixels and answers CSI `14t` and `16t`.
 ## Embed a terminal
 
 In your gui application, run `jihoop add jterm` and use `import jterm`.
-Match the application's gui revision to jterm's (`v0.5.1` here) so both
+Match the application's gui revision to jterm's (`v0.6.0` here) so both
 use the same window and event types. The host owns the window, frame,
 layout and focus. Give each session a zeroed `jterm.Terminal` and its own
 arena. The PTY, scrollback, selection and pending input are independent.
