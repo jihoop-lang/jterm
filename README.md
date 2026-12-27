@@ -19,8 +19,7 @@ its output visible and show its exit status.
 
 ## Install with Jihoop
 
-Use Git and a [Jihoop build from main](https://github.com/jihoop-lang/jihoop/tree/main).
-The catalog and installer were added after the `v0.19.0` tag.
+Use Git and [Jihoop 0.20.0](https://jihoop-lang.github.io/jihoop/#install) or later.
 Jihoop builds the entry in [project.jhp](project.jhp) and installs Nanum Gothic
 from the locked gui revision. Installation needs no jway checkout.
 
