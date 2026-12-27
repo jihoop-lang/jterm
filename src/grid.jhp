@@ -15,9 +15,16 @@ pub struct Style {
     fg: i64, bg: i64
     bold: bool, faint: bool, reverse: bool, underline: bool, strike: bool, invisible: bool, italic: bool
 }
+
+// Keep a cell at 48 bytes across both pages and the reflow buffer.
+// Packing the style leaves room for joined emoji up to 37 UTF-8 bytes.
+pub const BOLD: u8 = 1
+pub const ITALIC: u8 = 2
+pub const UNDERLINE: u8 = 4
+pub const STRIKE: u8 = 8
 pub struct Cell {
-    text: [32]u8, bytes: u8, width: u8
-    fg: u32, bg: u32, bold: bool, underline: bool, strike: bool, italic: bool
+    text: [37]u8, bytes: u8, width: u8, flags: u8
+    fg: u32, bg: u32
 }
 struct Row { cells: [512]Cell, wrapped: bool }
 struct Saved { x: i64, y: i64, ink: Style, graphics: bool, wrap: bool }
@@ -332,7 +339,7 @@ fn extend(g: *Grid, s: *u8, n: i64) -> bool {
     if at(g, x, p.y).width == 0 && x > 0 { x -= 1 }
     let prev = at(g, x, p.y)
     let used = prev.bytes as i64
-    if used == 0 || used + n > 32 { return false }
+    if used == 0 || used + n > prev.text.len { return false }
     var c = *prev
     copy_bytes(&c.text[used], s, n)
     let glyph = tui.glyph(&c.text[0], used + n)
@@ -369,10 +376,10 @@ fn put(g: *Grid, s: *u8, n: i64) {
     c.fg = (if ink.reverse { ink.bg } else { ink.fg }) as u32
     if ink.faint { c.fg = ((c.fg & 0xfefefe) >> 1) + ((c.bg & 0xfefefe) >> 1) }
     if ink.invisible { c.fg = c.bg }
-    c.bold = ink.bold
-    c.italic = ink.italic
-    c.underline = ink.underline
-    c.strike = ink.strike
+    if ink.bold { c.flags = c.flags | BOLD }
+    if ink.italic { c.flags = c.flags | ITALIC }
+    if ink.underline { c.flags = c.flags | UNDERLINE }
+    if ink.strike { c.flags = c.flags | STRIKE }
     if glyph.safe {
         c.width = glyph.cells as u8
         c.bytes = n as u8

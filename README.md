@@ -126,7 +126,7 @@ PTY dimensions.
 
 The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.
 The main screen and its history share 1,024 rows. A cell holds up to
-32 bytes for a character cluster. In insert mode, an emoji such as `❤️`
+37 bytes for a character cluster. In insert mode, an emoji such as `❤️`
 shifts the text after it by two cells even if its bytes arrive separately.
 With wrapping disabled, a heart that gains its variation selector in the
 last column stays in that column and copies as the complete emoji.

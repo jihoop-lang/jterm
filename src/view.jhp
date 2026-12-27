@@ -156,8 +156,9 @@ fn bounds(v: *View, x: i64, y: i64, span: i64) -> ui.Rect {
 }
 
 fn font(v: *View, c: *grid.Cell) -> ui.CellFont {
-    if c.italic { return if c.bold { v.bold_italic } else { v.italic } }
-    if c.bold { return v.bold }
+    let bold = (c.flags & grid.BOLD) != 0
+    if (c.flags & grid.ITALIC) != 0 { return if bold { v.bold_italic } else { v.italic } }
+    if bold { return v.bold }
     v.regular
 }
 
@@ -176,8 +177,8 @@ fn draw_cell(w: *ui.Window, v: *View, c: *grid.Cell, r: ui.Rect, cursor: i64, se
             if !boxes.draw(w, r, cp, fg) { return false }
         } else if !ui.cell_text(w, font(v, c), r, &c.text[0], c.bytes, fg) { return false }
     }
-    if c.underline && !line(w, r, r.height - 3, fg) { return false }
-    if c.strike && !line(w, r, r.height / 2, fg) { return false }
+    if (c.flags & grid.UNDERLINE) != 0 && !line(w, r, r.height - 3, fg) { return false }
+    if (c.flags & grid.STRIKE) != 0 && !line(w, r, r.height / 2, fg) { return false }
     if cursor < 0 { return true }
     if !v.focused { return ui.stroke(w, r, 0, 1.0, ACCENT) }
     if cursor > 4 { return ui.fill(w, ui.rect(r.x, r.y + 1, 2, r.height - 2), ACCENT) }
