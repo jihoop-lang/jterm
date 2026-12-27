@@ -55,16 +55,16 @@ pub fn fonts(w: *ui.Window, v: *View, a: *mem.Arena, entries: **u8, px: i64) -> 
         face = ui.load_font(w, custom)
         if face == null { return false }
     } else {
-        let paths = ["/usr/share/fonts/source-foundry-hack-fonts/Hack-",
-                     "/usr/share/fonts/truetype/hack/Hack-",
-                     "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-",
-                     "/usr/share/fonts/truetype/liberation2/LiberationMono-",
-                     "/usr/share/fonts/liberation-mono-fonts/LiberationMono-"]
-        var i = 0
-        while i < 5 && face == null {
-            face = variant(w, a, paths[i], "Regular.ttf", null)
-            if face != null { prefix = paths[i] }
-            i += 1
+        let paths: [5]*u8 = [
+            "/usr/share/fonts/source-foundry-hack-fonts/Hack-",
+            "/usr/share/fonts/truetype/hack/Hack-",
+            "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-",
+            "/usr/share/fonts/truetype/liberation2/LiberationMono-",
+            "/usr/share/fonts/liberation-mono-fonts/LiberationMono-"
+        ]
+        for path in paths {
+            face = variant(w, a, path, "Regular.ttf", null)
+            if face != null { prefix = path; break }
         }
     }
     if face == null { face = hangul }

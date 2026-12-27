@@ -1,4 +1,4 @@
-# jterm 0.4.1
+# jterm 0.4.2
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [한국어](README.ko.md) · [Source](src/main.jhp) · [Test plan](build.jbuild)
 
@@ -25,13 +25,13 @@ or asks jbuild to compile the selected commit. Both paths use
 revision. Installing jterm needs no jway checkout or display tests.
 
 ```sh
-jpm install jterm --tag v0.4.1
+jpm install jterm --tag v0.4.2
 jterm
 ```
 
 Omit `--tag` to follow the default branch with `jpm update jterm`. Choose `--binary` to
-require a release or `--source` to build locally. Use Jihoop 0.16.1 and jbuild 0.2.0
-for source builds. This release uses gui 0.4.1 and tui 0.2.0.
+require a release or `--source` to build locally. Use Jihoop 0.19.0 and jbuild 0.2.1
+for source builds. This release uses gui 0.5.1 and tui 0.2.1.
 
 ## Build from source
 
@@ -240,7 +240,7 @@ jbuild -C jterm test wayland/window
 ```
 
 The optional `kwin` group uses a temporary home, a private D-Bus session,
-a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script 0.2.0 checks the
+a virtual KWin Wayland output and Qt 6's `qdbus`. Jihoop Script 0.5.0 checks the
 socket peer PID and the virtual session before sending input. The input
 cases use Fcitx 5 or the IBus Wayland panel and the
 matching Hangul engine. The window case uses Spectacle and ImageMagick

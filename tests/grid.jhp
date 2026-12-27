@@ -89,6 +89,16 @@ pub fn editing() -> i64 {
     0
 }
 
+pub fn graphics() -> i64 {
+    var g = zeroed(Grid)
+    init(&g, mem.arena(), 12, 2)
+    send(&g, "\x1b(0_`q~\x1b(B`q~")
+    if !has(&g, 0, 0, "_") || !has(&g, 1, 0, "◆") || !has(&g, 2, 0, "─") ||
+       !has(&g, 3, 0, "·") { return 1 }
+    if !has(&g, 4, 0, "`") || !has(&g, 5, 0, "q") || !has(&g, 6, 0, "~") { return 2 }
+    0
+}
+
 pub fn control() -> i64 {
     var g = zeroed(Grid)
     init(&g, mem.arena(), 80, 24)
@@ -106,15 +116,17 @@ pub fn control() -> i64 {
 pub fn streams() -> i64 {
     var g = zeroed(Grid)
     init(&g, mem.arena(), 8, 4)
-    let actions = ["글", "!", "\x1b[3P", "\x1b[2@", "\x1b[3D", "\x1b[C", "\x1b[M", "\n", "\r", "한",
-                   "\x1b[?1049h", "\x1b[?1049l", "\x1b[?7l", "\x1b[?7h", "\x1b[2J", "\x1b[1;2r",
-                   "\x1b[20B", "\x1b[6G", "\x1b[?6h", "\x1b[?6l", "\x1b[0K", "\x1b[X", "\x1b[4h", "\x1b[4l"]
+    let actions: [24]*u8 = [
+        "글", "!", "\x1b[3P", "\x1b[2@", "\x1b[3D", "\x1b[C", "\x1b[M", "\n", "\r", "한",
+        "\x1b[?1049h", "\x1b[?1049l", "\x1b[?7l", "\x1b[?7h", "\x1b[2J", "\x1b[1;2r",
+        "\x1b[20B", "\x1b[6G", "\x1b[?6h", "\x1b[?6l", "\x1b[0K", "\x1b[X", "\x1b[4h", "\x1b[4l"
+    ]
     var seed = 123
     var i = 0
     while i < 4000 {
         seed = (seed * 48271) % 2147483647
         if i % 37 == 0 { resize(&g, (seed % 12) + 2, (seed % 7) + 1) }
-        send(&g, actions[seed % 24])
+        send(&g, actions[seed % actions.len])
         let p = &g.page
         if p.x < 0 || p.x >= g.cols || p.y < 0 || p.y >= g.rows || p.history + g.rows > p.capacity { return 1 }
         if g.alternate && p.history > 0 { return 2 }

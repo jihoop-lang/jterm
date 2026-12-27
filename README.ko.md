@@ -1,4 +1,4 @@
-# jterm 0.4.1
+# jterm 0.4.2
 
 [사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트 계획](build.jbuild)
 
@@ -25,14 +25,14 @@ jbuild에 선택한 커밋의 빌드를 요청합니다. 두 방식 모두
 포함합니다. jterm 설치에는 jway 저장소나 화면 테스트가 필요 없습니다.
 
 ```sh
-jpm install jterm --tag v0.4.1
+jpm install jterm --tag v0.4.2
 jterm
 ```
 
 설치할 때 `--tag`를 생략하면 `jpm update jterm`으로 기본 브랜치를 따라갑니다.
 릴리스만 받으려면 `--binary`를,
-직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에는 Jihoop 0.16.1과
-jbuild 0.2.0을 사용하세요. 이 버전은 gui 0.4.1과 tui 0.2.0을 사용합니다.
+직접 빌드하려면 `--source`를 붙이세요. 소스 빌드에는 Jihoop 0.19.0과
+jbuild 0.2.1을 사용하세요. 이 버전은 gui 0.5.1과 tui 0.2.1을 사용합니다.
 
 ## 소스에서 빌드하기
 
@@ -238,7 +238,7 @@ jbuild -C jterm test wayland/window
 
 선택 검사 `kwin`은 임시 홈 디렉터리와 별도의 D-Bus 세션에서
 KWin의 가상 Wayland 화면과 Qt 6의 `qdbus`를 씁니다.
-Jihoop Script 0.2.0으로 소켓 상대 PID와 가상 세션을 확인한 뒤에만 입력을 보냅니다.
+Jihoop Script 0.5.0으로 소켓 상대 PID와 가상 세션을 확인한 뒤에만 입력을 보냅니다.
 입력 검사에는 Fcitx 5 또는 IBus Wayland 패널과
 해당 한글 엔진이 필요합니다.
 창 검사에는 Spectacle과 ImageMagick을 사용해 988×668과 508×360 크기에서

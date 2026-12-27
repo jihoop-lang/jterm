@@ -26,6 +26,7 @@ group grid "VT decoding, screen state and Unicode cells" {
     case reflow "Narrow and widen wrapped lines without splitting Hangul or losing the saved cursor" "reflow"
     case alternate "Restore the prompt, colors and history after an alternate-screen session" "alternate"
     case editing "Preserve wide cells and neighbouring rows during line and character edits" "editing"
+    case graphics "Decode both ends of the DEC graphics table and restore ASCII across reads" "graphics"
     case control "Reply to size and cursor queries and ignore control strings and bad input" "control"
     case streams "Bound coordinates, wide-cell tails and history under interleaved control sequences" "streams"
 }
@@ -116,7 +117,7 @@ group cli "Command line and startup errors" {
         run "--help" contains "[-e PROGRAM" stderr ""
     }
     test version "Print the package version" {
-        run "--version" stdout "jterm 0.4.1\n" stderr ""
+        run "--version" stdout "jterm 0.4.2\n" stderr ""
     }
     test program "Reject a missing program" { run "-e" status 2 diagnostic "Usage" }
     test size "Reject a font size outside the supported range" { run "--font-size" "49" status 2 diagnostic "Usage" }
