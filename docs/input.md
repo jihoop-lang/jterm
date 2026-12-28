@@ -6,8 +6,7 @@
 
 Switch languages with the shortcut configured in Fcitx 5 or IBus.
 jterm displays the current composition with an underline and sends only
-committed text to the program. For example, enable Hangul in your desktop
-input method and type `gksrmf` with the two-set layout to enter `한글`.
+committed text to the program.
 If the desktop leaves Shift+Space unassigned, it types a space.
 
 Choose the input method in the Wayland compositor's settings. jterm
@@ -31,10 +30,11 @@ the application. Pasting line breaks into a shell can run commands.
 
 ## Find earlier output
 
-Press **Ctrl+Shift+F**, type `한글` and press **Enter** to select the newest
-match. Press **Enter** again to search backward or **Shift+Enter** to move
-forward. Both directions wrap. **Ctrl+Shift+C** copies the match.
-**Escape** closes the prompt and leaves the text selected.
+Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`
+and press **Enter** to select the newest match. Press **Enter** again to
+search backward or **Shift+Enter** to move forward. Both directions wrap.
+**Ctrl+Shift+C** copies the match. **Escape** closes the prompt and leaves
+the text selected.
 
 Search uses the current screen and scrollback. It matches whole characters
 and crosses soft wraps. An explicit line break ends a match. The query
@@ -45,7 +45,7 @@ Use the mouse or **Left** and **Right** to move through the query.
 Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible
 character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)
-keeps the pending Hangul syllable and clipboard request with the query.
+keeps the pending composition and clipboard request with the query.
 Closing Find discards late replies.
 
 ![Finding Korean text in prior output](@/find.png)

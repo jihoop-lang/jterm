@@ -1,6 +1,6 @@
 # jterm
 
-Run a shell, type in Korean and view images in a Wayland terminal.
+Run a shell, search scrollback and view images in a Wayland terminal.
 
 - [Open a shell](start.md)
 - [Examples](#examples)
@@ -15,7 +15,7 @@ Run a shell, type in Korean and view images in a Wayland terminal.
 
 See how a shell, a full-screen program and an image share the same grid.
 
-### Korean input
+### Text composition
 
 ![Fcitx 5 preedit in a jsh session](@/jterm.png)
 

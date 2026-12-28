@@ -1,6 +1,6 @@
 # jterm 0.6.0
 
-[Manual](https://jihoop-lang.github.io/jterm/) · [한국어](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
+[Manual](https://jihoop-lang.github.io/jterm/) · [Korean](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
 A Linux terminal emulator written in Jihoop. The standalone window runs
 one shell or program on its own pseudo-terminal (PTY). The `gui` library
@@ -96,8 +96,7 @@ jterm checkout, use `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`.
 
 Switch languages with the shortcut configured in Fcitx 5 or IBus.
 jterm displays the current composition with an underline and sends only
-committed text to the program. For example, enable Hangul in your desktop
-input method and type `gksrmf` with the two-set layout to enter `한글`.
+committed text to the program.
 If the desktop leaves Shift+Space unassigned, it types a space.
 
 Choose the input method in the Wayland compositor's settings. jterm
@@ -121,11 +120,12 @@ the application. Pasting line breaks into a shell can run commands.
 
 ### Find earlier output
 
-Press **Ctrl+Shift+F**, type `한글` and press **Enter**. jterm selects the
-newest occurrence. Press **Enter** again to look further back or **Shift+Enter**
-to move forward. Both directions wrap. The counter numbers matches from the
-oldest to the newest. **Ctrl+Shift+C** copies the selection. **Escape** closes
-Find and leaves the match selected.
+Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`
+and press **Enter**. jterm selects the newest match. Press **Enter** again
+to look further back or **Shift+Enter** to move forward. Both directions
+wrap. The counter numbers matches from the oldest to the newest.
+**Ctrl+Shift+C** copies the selection. **Escape** closes Find and leaves
+the match selected.
 
 Type or paste a single line of up to 512 UTF-8 bytes. **Ctrl+U** clears the
 query. The program keeps running while the prompt takes input locally. Each
@@ -138,7 +138,7 @@ Use the mouse or **Left** and **Right** to move through the query.
 Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible
 character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)
-keeps the pending Hangul syllable and clipboard request with the query.
+keeps the pending composition and clipboard request with the query.
 Closing Find discards late replies.
 
 ![Finding Korean text in prior output](examples/find.png)

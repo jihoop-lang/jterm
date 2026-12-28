@@ -14,9 +14,9 @@ jihoop tool run jterm -- --font-size 20 -e /bin/sh
 
 Enter `exit 7` in the new window. Once it closes, run `echo $?` immediately in the original shell. Expect `7`. For the default shell, run `jihoop tool run jterm`.
 
-## Try Korean input
+## Try a command
 
-Open a new session with `jihoop tool run jterm`. Enable Hangul in your desktop input method and type `echo 한글`. Notice the underline before you commit the last syllable. See [input and selection](input.md) for shortcuts.
+Open a new session with `jihoop tool run jterm`. Type `echo ready` and press Enter. The shell prints `ready`. When you use an input method, jterm underlines the text until you commit it. See [input and selection](input.md) for shortcuts.
 
 ![Hangul composition inside jterm](@/jterm.png)
 
