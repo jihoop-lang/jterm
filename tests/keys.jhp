@@ -5,6 +5,7 @@ import "../src/view.jhp" as view
 import "../src/grid.jhp" as grid
 import std.arena as mem
 import std.bytes { equal, length }
+import std.task { Context }
 import std.testing { expect, expect_equal }
 
 fn roundtrip(buf: *mem.Buffer, code: i64, mods: i64, application: bool, expected: i64, flags: i64) -> bool {
@@ -17,8 +18,8 @@ fn roundtrip(buf: *mem.Buffer, code: i64, mods: i64, application: bool, expected
 }
 
 // Round-trip modified navigation and editing keys through the tui decoder.
-pub fn test_encoding() -> i64 {
-    let b = mem.buffer(mem.arena())
+pub fn test_encoding(ctx: *Context) -> i64 {
+    let b = mem.buffer(ctx.mem)
     if !roundtrip(b, 99, ui.CTRL, false, 99, tui.CTRL) ||
        !roundtrip(b, 32, ui.CTRL, false, 32, tui.CTRL) ||
        !roundtrip(b, 9, ui.SHIFT, false, tui.TAB, tui.SHIFT) ||
@@ -38,8 +39,8 @@ pub fn test_encoding() -> i64 {
 }
 
 // Leave layout switching to the desktop and send only committed UTF-8 to the shell.
-pub fn test_composition() -> i64 {
-    let b = mem.buffer(mem.arena())
+pub fn test_composition(ctx: *Context) -> i64 {
+    let b = mem.buffer(ctx.mem)
     // When the system doesn't handle Shift+Space, it remains a space.
     keys.stroke(b, 32, ui.SHIFT, false)
     keys.stroke(b, ui.HANGUL, 0, false)
@@ -57,8 +58,8 @@ pub fn test_composition() -> i64 {
 }
 
 // Join soft wraps, keep explicit breaks and filter embedded control characters.
-pub fn test_clipboard() -> i64 {
-    let a = mem.arena()
+pub fn test_clipboard(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let b = mem.buffer(a)
     var g = zeroed(grid.Grid)
     var v = zeroed(view.View)
@@ -186,8 +187,8 @@ pub fn test_scrollbar() {
 }
 
 // Report one-based SGR positions and enforce the legacy mouse coordinate limit.
-pub fn test_mouse() -> i64 {
-    let b = mem.buffer(mem.arena())
+pub fn test_mouse(ctx: *Context) -> i64 {
+    let b = mem.buffer(ctx.mem)
     keys.mouse(b, true, 0, 0, 1, false, ui.CTRL)
     keys.mouse(b, true, 0, 255, 255, true, 0)
     if !equal(mem.as_c_string(b), "\x1b[<16;1;2M\x1b[<0;256;256m") { return 1 }

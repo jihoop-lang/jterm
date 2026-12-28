@@ -6,6 +6,7 @@ import "../mod.jhp" as term
 import gui as ui
 import std.arena as mem
 import std.bytes { equal, length }
+import std.task { Context }
 import std.testing { expect, expect_equal }
 
 fn output(g: *grid.Grid, text: *u8) { grid.feed(g, text, length(text)); }
@@ -22,8 +23,8 @@ fn copied(a: *mem.Arena, g: *grid.Grid, selection: view.Selection, expected: *u8
 }
 
 // Match complete Hangul, accented and joined cells across fragmented VT output.
-pub fn test_clusters() -> i64 {
-    let a = mem.arena()
+pub fn test_clusters(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let f = mem.alloc_one(search.Finder, a)
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 40, 3)
@@ -44,7 +45,6 @@ pub fn test_clusters() -> i64 {
     let clipped = latest(f, &g, "❤️")
     if clipped.selected.start_x != 39 || clipped.selected.end_x != 39 ||
         !copied(a, &g, clipped.selected, "❤️") { return 5 }
-    mem.release(a)
     0
 }
 
@@ -66,8 +66,8 @@ pub fn test_joined() {
 }
 
 // Join a soft wrap from history to the screen, omitting padding but keeping typed spaces.
-pub fn test_wrap() -> i64 {
-    let a = mem.arena()
+pub fn test_wrap(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let f = mem.alloc_one(search.Finder, a)
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 4, 2)
@@ -80,13 +80,12 @@ pub fn test_wrap() -> i64 {
     if !copied(a, &g, latest(f, &g, "c 한").selected, "c 한") || latest(f, &g, "c한").count != 1 { return 3 }
     output(&g, "\r\na\x1b[2Cb")
     if !copied(a, &g, latest(f, &g, "a  b").selected, "a  b") || latest(f, &g, "b  ").count != 0 { return 4 }
-    mem.release(a)
     0
 }
 
 // Cycle through overlapping case-sensitive matches in both directions.
-pub fn test_direction() -> i64 {
-    let a = mem.arena()
+pub fn test_direction(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let f = mem.alloc_one(search.Finder, a)
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 6, 3)
@@ -104,13 +103,12 @@ pub fn test_direction() -> i64 {
         hit = search.locate(f, &g, "aba", 3, hit.selected, true)
         if hit.index != expected { return 5 }
     }
-    mem.release(a)
     0
 }
 
 // Respect scrollback eviction, resize reflow and isolation of the alternate screen.
-pub fn test_history() -> i64 {
-    let a = mem.arena()
+pub fn test_history(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let f = mem.alloc_one(search.Finder, a)
     var g = zeroed(grid.Grid)
     grid.init(&g, a, 8, 3)
@@ -127,13 +125,12 @@ pub fn test_history() -> i64 {
     let hit = latest(f, &g, "line")
     if hit.count == 0 || hit.selected.end_y != hit.selected.start_y + 1 ||
         !copied(a, &g, hit.selected, "line") { return 4 }
-    mem.release(a)
     0
 }
 
 // Search a full ring of repeated cells with a maximum-size overlapping query.
-pub fn test_limit() -> i64 {
-    let a = mem.arena()
+pub fn test_limit(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let f = mem.alloc_one(search.Finder, a)
     var g = zeroed(grid.Grid)
     grid.init(&g, a, grid.WIDTH, grid.HEIGHT)
@@ -147,7 +144,6 @@ pub fn test_limit() -> i64 {
     if next.index != 2 || next.selected.start_x != 1 || next.selected.end_x != 0 ||
         next.selected.end_y != next.selected.start_y + 1 { return 2 }
     if search.locate(f, &g, data, search.LIMIT + 1, next.selected, true).count != 0 { return 3 }
-    mem.release(a)
     0
 }
 
@@ -165,8 +161,8 @@ fn send(p: *find.Prompt, t: *term.Terminal, e: ui.Event) {
 }
 
 // Follow matches across the live bottom and history without changing the child cursor.
-pub fn test_prompt() -> i64 {
-    let a = mem.arena()
+pub fn test_prompt(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let t = terminal(a)
     let p = find.create(a)
     output(&t.grid, "한글 1\r\na\r\nb\r\nc\r\nd\r\n한글 2")
@@ -193,13 +189,12 @@ pub fn test_prompt() -> i64 {
     send(p, t, ui.Stroke(102, ui.CTRL))
     term.event(t, ui.Stroke(70, ui.CTRL | ui.SHIFT))
     if !equal(mem.as_c_string(t.queue), "\x06\x06") || t.view.selected.active { return 6 }
-    mem.release(a)
     0
 }
 
 // Keep search editing, IME, mouse reports and late clipboard transfers out of the PTY.
-pub fn test_capture() -> i64 {
-    let a = mem.arena()
+pub fn test_capture(ctx: *Context) -> i64 {
+    let a = ctx.mem
     let t = terminal(a)
     let p = find.create(a)
     t.grid.mouse = 1003
@@ -241,7 +236,6 @@ pub fn test_capture() -> i64 {
     if p.field.paste || p.active || t.queue.len != 0 || t.view.selected.active { return 7 }
     send(p, t, ui.Commit("ok", 2))
     if !equal(mem.as_c_string(t.queue), "ok") { return 8 }
-    mem.release(a)
     0
 }
 

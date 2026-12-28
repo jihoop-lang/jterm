@@ -36,13 +36,13 @@ pub fn test_command() -> i64 {
 
 // A second child inherits no master descriptor from the first session.
 pub fn test_isolation() -> i64 {
-    let a = mem.arena()
     var vars: [2]*u8 = ["PATH=/bin", null]
     var first = zeroed(pty.Session)
     var second = zeroed(pty.Session)
     var pending: [2]*u8 = ["true", null]
     if !pty.start(&first, &pending[0], &vars[0], 80, 24) { return 1 }
     // Use /proc after exec so a close-on-exec descriptor passes the test.
+    let a = mem.arena()
     var args: [6]*u8 = ["sh", "-c", "test ! -e /proc/self/fd/$1", "probe", mem.int_string(a, first.fd), null]
     let ok = pty.start(&second, &args[0], &vars[0], 80, 24) && pty.launch(&second) == 0 &&
              received(second.fd, "")
