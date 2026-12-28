@@ -41,6 +41,15 @@ and crosses soft wraps. An explicit line break ends a match. The query
 stays local while the program runs. Embedded terminals use their host's
 shortcuts.
 
+Use the mouse or **Left** and **Right** to move through the query.
+Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
+selection by typing or pasting. Backspace removes a complete visible
+character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)
+keeps the pending Hangul syllable and clipboard request with the query.
+Closing Find discards late replies.
+
+![Finding Korean text in prior output](@/find.png)
+
 ## Grid and scrollback
 
 jterm sets `TERM=xterm-256color` and `COLORTERM=truecolor`. It handles

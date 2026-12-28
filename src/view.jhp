@@ -1,9 +1,10 @@
 import gui as ui
+import gui.widgets as widgets
 import "grid.jhp" as grid
 import "boxes.jhp" as boxes
 import tui
 import std.arena as mem
-import std.bytes { length }
+import std.bytes { length, equal_bytes }
 import std.env
 import libjihoop.linux { os_millis }
 
@@ -22,7 +23,51 @@ pub struct View {
     regular: ui.CellFont, bold: ui.CellFont, italic: ui.CellFont, bold_italic: ui.CellFont
     cw: i64, ch: i64, focused: bool, selected: Selection, mouse_x: i64, mouse_y: i64
     pending: *mem.Buffer, caret: i64, anchor: i64, columns: i64
-    deadline: i64
+    deadline: i64, private tracker: *Tracker
+}
+
+struct Painted { cell: grid.Cell, cursor: i64, selected: bool }
+struct Tracker {
+    arena: *mem.Arena, previous: *Painted, capacity: i64
+    cols: i64, rows: i64, size: i64, scale: i64, ready: bool
+}
+
+// Only the standalone window can promise that these cells describe every
+// changed pixel. An embedded terminal leaves damage decisions to its host.
+pub fn track(v: *View, a: *mem.Arena) {
+    v.tracker = mem.alloc_one(Tracker, a)
+    v.tracker.arena = a
+}
+
+pub fn invalidate(v: *View) {
+    if v.tracker != null { v.tracker.ready = false }
+}
+
+fn prepare(v: *View, g: *grid.Grid, w: *ui.Window, input: bool) -> bool {
+    let t = v.tracker
+    if t == null { return false }
+    // Overlays and animation may change outside a cell, including the
+    // frame that removes them. Fall back to a full repaint in those cases.
+    let simple = input && v.pending.len == 0 && g.page.offset == 0 && g.art.count == 0 &&
+                 v.area.x == 0 && v.area.y == 0 && v.area.width == w.width && v.area.height == w.height
+    let reuse = simple && t.ready && t.cols == g.cols && t.rows == g.rows &&
+                t.size == v.regular.pixels && t.scale == w.scale
+    t.ready = simple
+    if simple {
+        t.cols = g.cols
+        t.rows = g.rows
+        t.size = v.regular.pixels
+        t.scale = w.scale
+        mem.reserve_array(Painted, t.arena, &t.previous, 0, &t.capacity, g.cols * g.rows)
+    }
+    reuse
+}
+
+fn unchanged(old: *Painted, c: *grid.Cell, cursor: i64, selected: bool) -> bool {
+    let last = &old.cell
+    old.cursor == cursor && old.selected == selected &&
+    last.width == c.width && last.flags == c.flags && last.fg == c.fg && last.bg == c.bg &&
+    last.bytes == c.bytes && equal_bytes(&last.text[0], &c.text[0], c.bytes)
 }
 
 pub fn cell_width(px: i64) -> i64 { (px * 3 + 2) / 5 }
@@ -285,6 +330,8 @@ fn cells(w: *ui.Window, v: *View, g: *grid.Grid, input: bool) -> bool {
     let selection = ordered(v.selected)
     let composing = input && v.focused && p.offset == 0 && v.pending.len != 0
     let cursor = input && !g.hidden && p.offset == 0 && !composing
+    let partial = prepare(v, g, w, input)
+    if partial && !ui.damage(w, zeroed(ui.Rect)) { return false }
     var y = 0
     while y < g.rows {
         let source = y - p.offset
@@ -293,13 +340,23 @@ fn cells(w: *ui.Window, v: *View, g: *grid.Grid, input: bool) -> bool {
         while x < g.cols {
             let c = row + x
             let width = c.width as i64
-            if width > 0 {
-                let focus = cursor && p.y == y && p.x >= x && p.x < x + width
-                let selected = contains(selection, x, source, width)
-                if focus || selected || c.bytes != 0 || c.bg as i64 != grid.BG {
-                    let r = bounds(v, x, y, width)
-                    if !draw_cell(w, v, c, r, if focus { g.cursor } else { -1 }, selected) { return false }
+            let focus = cursor && p.y == y && p.x >= x && p.x < x + width
+            let selected = width > 0 && contains(selection, x, source, width)
+            if v.tracker != null && v.tracker.ready {
+                let old = v.tracker.previous + y * g.cols + x
+                let shape = if !focus { -1 } else if !v.focused { -2 } else { g.cursor }
+                if !partial || !unchanged(old, c, shape, selected) {
+                    // A wide glyph may have shrunk to a single cell.
+                    if partial {
+                        let span = if old.cell.width > c.width { old.cell.width as i64 } else { width }
+                        if span > 0 && !ui.damage(w, bounds(v, x, y, span)) { return false }
+                    }
+                    *old = Painted { cell: *c, cursor: shape, selected: selected }
                 }
+            }
+            if width > 0 && (focus || selected || c.bytes != 0 || c.bg as i64 != grid.BG) {
+                let r = bounds(v, x, y, width)
+                if !draw_cell(w, v, c, r, if focus { g.cursor } else { -1 }, selected) { return false }
             }
             x += 1
         }
@@ -340,7 +397,9 @@ fn label(w: *ui.Window, v: *View, text: *u8, n: i64, start: i64, color: i64) -> 
 
 // Overlay one edge instead of resizing the PTY. Keep the selected row
 // visible at the live bottom and at the oldest edge of scrollback.
-fn search_bar(w: *ui.Window, v: *View, g: *grid.Grid, field: *View, query: *mem.Buffer, status: *u8) -> bool {
+fn search_bar(w: *ui.Window, v: *View, g: *grid.Grid, query: *widgets.Field, status: *u8) -> bool {
+    var row = zeroed(View)
+    let field = &row
     field.regular = v.regular
     set_size(field, grid.clamp(v.regular.pixels, 12, if v.area.width < 300 { 12 } else { 17 }))
     let height = field.ch + 8
@@ -356,8 +415,8 @@ fn search_bar(w: *ui.Window, v: *View, g: *grid.Grid, field: *View, query: *mem.
     let hint = "Enter Older   Shift+Enter Newer   Esc Close"
     let extra = length(hint)
     let n = length(status)
-    let width = tui.width(query.data, query.len)
-    if cols >= n + extra + 22 && cols >= width + field.columns + n + extra + 13 {
+    let width = tui.width(query.input.data, query.input.len) + tui.width(query.pending.data, query.pending.len)
+    if cols >= n + extra + 22 && cols >= width + n + extra + 13 {
         right -= extra
         if !label(w, field, hint, extra, right, 0xa6b8ce) { return false }
         right -= 3
@@ -367,21 +426,20 @@ fn search_bar(w: *ui.Window, v: *View, g: *grid.Grid, field: *View, query: *mem.
         if !label(w, field, status, n, right, 0xffd285) { return false }
         right -= 2
     }
-    field.area.x += 6 * field.cw
     let room = grid.clamp(right - 6, 1, cols)
-    let cursor = grid.clamp(room - field.columns - 1, 0, width)
-    if !label(w, field, query.data, query.len, cursor - width, 0xf7faff) { return false }
-    if !v.focused { return true }
-    let caret = grid.clamp(cursor + field.caret, cursor, room - 1)
-    ui.text_cursor(w, bounds(field, caret, 0, 1))
-    if field.pending.len > 0 { return draw_preedit(w, field, cursor, 0, room) }
-    let r = bounds(field, cursor, 0, 1)
-    ui.fill(w, ui.rect(r.x, r.y + 2, 2, r.height - 4), ACCENT)
+    let box = ui.rect(v.area.x + PAD_X + 6 * field.cw, y, room * field.cw, height)
+    let face = if v.regular.fallback[0] != null { v.regular.fallback[0] } else { v.regular.face }
+    var theme = widgets.dark()
+    theme.transparent = true
+    theme.accent = ACCENT
+    theme.selected = SELECT
+    theme.text = 0xf7faff
+    widgets.draw_field(w, query, box, face, field.regular.pixels, "", v.focused, theme)
 }
 
-pub fn paint_search(w: *ui.Window, v: *View, g: *grid.Grid, field: *View, query: *mem.Buffer, status: *u8) -> bool {
+pub fn paint_search(w: *ui.Window, v: *View, g: *grid.Grid, query: *widgets.Field, status: *u8) -> bool {
     if !ui.clip(w, v.area) { return false }
-    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g, false) && search_bar(w, v, g, field, query, status)
+    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g, false) && search_bar(w, v, g, query, status)
     ui.unclip(w) && ok
 }
 

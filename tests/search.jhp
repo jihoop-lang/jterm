@@ -174,7 +174,7 @@ pub fn test_prompt() -> i64 {
     send(p, t, ui.Stroke(70, ui.CTRL | ui.SHIFT))
     send(p, t, ui.Preedit("하", 3, 3, 3))
     send(p, t, ui.Stroke(13, 0))
-    if !p.active || p.field.pending.len != 3 || p.input.len != 0 || t.view.pending.len != 0 { return 1 }
+    if !p.active || p.field.pending.len != 3 || p.field.input.len != 0 || t.view.pending.len != 0 { return 1 }
     send(p, t, ui.Commit("한", 3))
     send(p, t, ui.Commit("글", 3))
     send(p, t, ui.Stroke(13, 0))
@@ -211,36 +211,74 @@ pub fn test_capture() -> i64 {
     send(p, t, ui.Focus(true))
     send(p, t, ui.Commit("é👩‍💻", 14))
     send(p, t, ui.Stroke(8, 0))
-    if !equal(mem.as_c_string(p.input), "é") { return 2 }
+    if !equal(mem.as_c_string(p.field.input), "é") { return 2 }
     send(p, t, ui.Stroke(8, 0))
     send(p, t, ui.Stroke(120, 0))
     send(p, t, ui.Stroke(13, 0))
-    if !equal(mem.as_c_string(p.input), "x") || !equal(mem.as_c_string(p.status), "No match") { return 3 }
+    if !equal(mem.as_c_string(p.field.input), "x") || !equal(mem.as_c_string(p.status), "No match") { return 3 }
     send(p, t, ui.Stroke(117, ui.CTRL))
     send(p, t, ui.Commit(mem.alloc(a, search.LIMIT + 1), search.LIMIT + 1))
-    if p.input.len != 0 || !equal(mem.as_c_string(p.status), "512 byte limit") { return 4 }
-    p.paste = true
+    if p.field.input.len != 0 || !equal(mem.as_c_string(p.status), "512 byte limit") { return 4 }
+    p.field.paste = true
     send(p, t, ui.Clipboard("two\nlines", 9))
-    if p.input.len != 0 || !equal(mem.as_c_string(p.status), "Use one line") { return 5 }
-    p.paste = true
+    if p.field.input.len != 0 || !equal(mem.as_c_string(p.status), "Use one line") { return 5 }
+    p.field.paste = true
     send(p, t, ui.Clipboard("붙여", 6))
-    if !equal(mem.as_c_string(p.input), "붙여") || p.paste { return 6 }
-    p.paste = true
+    if !equal(mem.as_c_string(p.field.input), "붙여") || p.field.paste { return 6 }
+    p.field.paste = true
     send(p, t, ui.Stroke(117, ui.CTRL))
     send(p, t, ui.Clipboard("discard", 7))
-    if p.paste || p.input.len != 0 { return 9 }
+    if p.field.paste || p.field.input.len != 0 { return 9 }
     send(p, t, ui.Stroke(99, ui.CTRL))
     send(p, t, ui.Stroke(ui.UP, ui.ALT))
     send(p, t, ui.Click(16, 20))
     send(p, t, ui.Motion(42, 37))
     send(p, t, ui.Release(42, 37))
     send(p, t, ui.Scroll(0, -2560))
-    p.paste = true
+    p.field.paste = true
     send(p, t, ui.Stroke(27, 0))
     send(p, t, ui.Clipboard("late\n", 5))
-    if p.paste || p.active || t.queue.len != 0 || t.view.selected.active { return 7 }
+    if p.field.paste || p.active || t.queue.len != 0 || t.view.selected.active { return 7 }
     send(p, t, ui.Commit("ok", 2))
     if !equal(mem.as_c_string(t.queue), "ok") { return 8 }
     mem.release(a)
     0
+}
+
+// Edit a match in the middle and keep selection shortcuts local to the search field.
+pub fn test_edit() {
+    let a = mem.arena()
+    let t = terminal(a)
+    let p = find.create(a)
+    output(&t.grid, "한글!")
+    send(p, t, ui.Stroke(70, ui.CTRL | ui.SHIFT))
+    send(p, t, ui.Commit("한!", 4))
+    send(p, t, ui.Stroke(ui.LEFT, 0))
+    send(p, t, ui.Commit("글", 3))
+    send(p, t, ui.Stroke(13, 0))
+    expect(p.matched && copied(a, &t.grid, t.view.selected, "한글!"))
+    send(p, t, ui.Stroke(ui.LEFT, ui.SHIFT))
+    send(p, t, ui.Stroke(ui.DELETE, 0))
+    expect(equal(mem.as_c_string(p.field.input), "한!"))
+    send(p, t, ui.Stroke(97, ui.CTRL))
+    send(p, t, ui.Commit("다", 3))
+    expect(equal(mem.as_c_string(p.field.input), "다"))
+    expect(!p.matched && t.queue.len == 0)
+    mem.release(a)
+}
+
+// Suppress the last IME reply to a dismissed search, then forward the next edit.
+pub fn test_dismiss() {
+    let a = mem.arena()
+    let t = terminal(a)
+    let p = find.create(a)
+    send(p, t, ui.Stroke('f', ui.CTRL | ui.SHIFT))
+    send(p, t, ui.Preedit("하", 3, 3, 3))
+    send(p, t, ui.Stroke(27, 0))
+    send(p, t, ui.Commit("한", 3))
+    expect(!p.active && t.queue.len == 0)
+    send(p, t, ui.Preedit("ㄱ", 3, 3, 3))
+    send(p, t, ui.Commit("글", 3))
+    expect(equal(mem.as_c_string(t.queue), "글"))
+    mem.release(a)
 }

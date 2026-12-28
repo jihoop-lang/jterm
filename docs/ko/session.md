@@ -19,7 +19,7 @@ jihoop tool run jterm
 ## 소스 빌드와 프로그램 실행
 
 jterm 저장소에서 `jihoop build`를 실행하면 [build.jhp](../../build.jhp)가
-터미널을 빌드합니다. 처음 빌드할 때 compress, image, gui, tui를 가져옵니다.
+터미널을 빌드합니다. 처음 빌드할 때 canvas, compress, image, gui, tui를 가져옵니다.
 [jihoop.lock](../../jihoop.lock)은 오프라인 빌드에도 같은 소스를 쓰도록 각 커밋을 기록합니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
@@ -32,7 +32,7 @@ Jihoop 작업 공간에서는 옆 저장소의 Git 이력에서 고정된 커밋
 GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트에서 실행하세요.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --locked --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```

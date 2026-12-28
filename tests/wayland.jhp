@@ -3,7 +3,7 @@ import "../testing/fixture.jhp" { headless }
 import "../testing/terminal.jhp" as term
 import "../testing/grid.jhp" as grid
 import std.result { Ok, Err }
-import std.task { Context, read }
+import std.task { Context, read, set_env, jihoop }
 import std.testing { expect, expect_equal, fail }
 import std.text { contains, replace }
 
@@ -66,15 +66,33 @@ exec dd bs=1 count=3 status=none of=result`])
     way.key(w, "Ctrl+u")
     way.clipboard_set(d, "0한글")
     way.sync(w)
+    let before_paste = way.info(w).frame
     way.key(w, "Ctrl+Shift+v")
-    let caret = (643 * width + 124) * 4
-    way.wait_pixels(w, fn img => img[caret..caret + 4] == "\xc7\xe3\x8c\xff")
+    // The shared field uses proportional glyph advances. Wait until the
+    // caret follows the pasted query, beyond the empty field at x=74.
+    way.wait_pixels_after(w, before_paste, 4000, fn img => {
+        for x in 100..141 {
+            let caret = (652 * width + x) * 4
+            if img[caret..caret + 4] == "\xc7\xe3\x8c\xff" { return true }
+        }
+        false
+    })
     way.key(w, "Return")
     way.wait_pixels(w, fn img => img[old..old + 4] == selected)
     // Make a missed copy observable even though the original query was pasted.
     way.clipboard_set(d, "unchanged")
     way.sync(w)
+    way.text(w, "", "하", 3, 3)
+    let before_close = way.info(w).frame
     way.key(w, "Escape")
+    way.text(w, "한", "", -1, -1)
+    // Wait for the search bar to be removed. A protocol pong may be
+    // written while the keyboard event is still in the client's queue.
+    way.wait_pixels_after(w, before_close, 4000, fn img => {
+        let at = 664 * width * 4
+        img[at..at + 4] != "\x43\x2e\x20\xff" && img[old..old + 4] == selected
+    })
+    expect_equal(read(ctx, "result"), "")
     way.key(w, "Ctrl+Shift+c")
     way.sync(w)
     expect_equal(way.clipboard_get(d), "0한글")
@@ -159,3 +177,53 @@ pub fn test_window(ctx: *Context) {
     }
     way.close(d)
 }
+
+fn character(ctx: *Context, vulkan: bool) {
+    if vulkan {
+        let bin = format(ctx.mem, f"{ctx.tmp}/jway-vulkan")
+        jihoop(ctx, ["-C", "../jway", "build", "--offline", ctx.opt,
+                     "examples/vulkan/main.jhp", "-o", bin])
+        set_env(ctx, "JWAY_VULKAN", bin)
+    }
+    headless(ctx, false)
+    var opts = zeroed(way.Options)
+    opts.vulkan = vulkan
+    let d = way.open(ctx, 988, 668, opts)
+    let w = term.open(d, ["sh", "-c", "stty icanon echo echoe erase '^?'; echo yes >ready; read line"])
+    term.wait_nonempty("ready")
+    let start = (12 * 988 + 14) * 4
+    let next = start + 10 * 4
+    let accent = "\xc7\xe3\x8c\xff"
+    let original = way.wait_pixels(w, fn img => img[start..start + 4] == accent)
+    expect(way.output(d) == original)
+    let frame = way.info(w).frame
+    way.key(w, "x")
+    let typed = way.wait_pixels_after(w, frame, 4000, fn img => img[next..next + 4] == accent)
+    let a = way.info(w)
+    expect_equal(a.damage_pixels, 20 * 23)
+    expect_equal(a.copied, 20 * 23 * 4)
+    expect(way.output(d) == typed)
+    way.compare(d)
+    let changed = way.frame_stats(d)
+    expect_equal(changed.damage_pixels, a.damage_pixels)
+    expect_equal(changed.render_pixels, a.damage_pixels)
+    expect_equal(changed.upload_bytes, if vulkan { a.copied } else { 0 })
+    expect(changed.frame_ns >= 0)
+    way.key(w, "BackSpace")
+    let erased = way.wait_pixels_after(w, a.frame, 4000, fn img => img[start..start + 4] == accent)
+    let b = way.info(w)
+    expect_equal(b.damage_pixels, 20 * 23)
+    expect_equal(b.copied, 20 * 23 * 4)
+    expect(original == erased && way.output(d) == original)
+    way.compare(d)
+    expect_equal(way.frame_stats(d).upload_bytes, if vulkan { b.copied } else { 0 })
+    way.key(w, "Return")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+}
+
+// Typing and erasing one character update only the old and new cursor cells.
+pub fn test_damage(ctx: *Context) { character(ctx, false) }
+
+// Upload the two changed cells to Vulkan and restore the exact original picture.
+pub fn test_vulkan_damage(ctx: *Context) { character(ctx, true) }

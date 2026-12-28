@@ -1,4 +1,4 @@
-# jterm 0.5.0
+# jterm 0.6.0
 
 [사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트](tests/main.jhp) · [CI](ci.jhp)
 
@@ -6,6 +6,11 @@ Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 단독으로 �
 터미널(PTY) 하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가
 Wayland 창과 Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
 칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
+
+**0.6.0**에서 독립 창은 셀 내용과 선택 영역, 커서의 이전 위치와 현재
+위치를 추적해 필요한 부분만 갱신합니다. 검색, 한글 조합, 이전 출력이나
+이미지 표시에는 전체 프레임을 다시 그립니다. **Ctrl+Shift+F**로
+[검색창](#이전-출력에서-찾기)을 열면 gui 입력란에서 검색어를 편집합니다.
 
 **터미널 안에서 이미지 보기** · 셸에서 `jterm --imgcat FILE`을 실행하면
 [그림을 보거나 GIF를 재생](#터미널에서-이미지-보기)할 수 있습니다.
@@ -36,7 +41,7 @@ jihoop tool run jterm
 ## 소스에서 빌드하기
 
 jterm 저장소에서 `jihoop build`를 실행하면 [build.jhp](build.jhp)가
-터미널을 빌드합니다. 처음 빌드할 때 compress, image, gui, tui를 가져옵니다.
+터미널을 빌드합니다. 처음 빌드할 때 canvas, compress, image, gui, tui를 가져옵니다.
 [jihoop.lock](jihoop.lock)은 오프라인 빌드에도 같은 소스를 쓰도록 각 커밋을 기록합니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
@@ -49,7 +54,7 @@ Jihoop 작업 공간에서는 옆 저장소의 Git 이력에서 고정된 커밋
 GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트에서 실행하세요.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --locked --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```
@@ -127,6 +132,15 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 표시되는 문자는 통째로 찾습니다. 자동으로 접힌 행은 이어서 검색하고 명시적인
 줄바꿈에서는 끊습니다. 내장 터미널은 호스트 프로그램의 단축키를 사용합니다.
 
+검색어 안에서 마우스나 **←**, **→**로 이동하세요. **Shift**를 누른 채로
+움직여 선택하거나 **Ctrl+A**로 전체를 선택한 뒤 입력하거나 붙여넣어
+바꿉니다. Backspace는 화면에 보이는 글자 하나를 지웁니다.
+[gui 입력란](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)이
+조합 중인 한글과 붙여넣기 요청을 관리합니다. 검색창을 닫으면 취소한
+조합과 클립보드 응답이 늦게 와도 버립니다.
+
+![이전 출력에서 한글을 검색한 jterm](examples/find.png)
+
 ## 터미널 동작
 
 `TERM=xterm-256color`와 `COLORTERM=truecolor`를 설정합니다. 일반적인 VT
@@ -187,9 +201,9 @@ PNG, JPEG, GIF, BMP, QOI, 정지 무손실 WebP를 표시합니다. 이미지는
 ## 다른 창에 터미널 넣기
 
 gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오세요.
-창과 이벤트 타입을 공유하려면 앱의 gui 버전을 jterm이 쓰는 버전(현재 `v0.7.0`)과
-맞추세요. 창, 프레임, 배치와 포커스는 앱이
-관리합니다. 각 세션에 0으로 초기화한 `jterm.Terminal`과 별도의 아레나를
+창과 이벤트 타입을 공유하려면 앱의 gui 버전을 jterm이 쓰는 버전(현재 `v1.0.0`)과
+맞추세요. 내장 터미널을 쓰면 창과 프레임, 배치, 포커스와 변경 영역을 모두
+호스트 앱이 관리합니다. 각 세션에 0으로 초기화한 `jterm.Terminal`과 별도의 아레나를
 할당하세요. PTY, 이전 출력, 선택 영역과 대기 중인 입력은 세션마다 독립적입니다.
 [단독 실행 루프](src/main.jhp)와 [화면 없이 그리는 예제](tests/embedded.jhp)에서
 실제 호출 순서를 볼 수 있습니다.
@@ -256,7 +270,16 @@ jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 경로와 공유 메모리 경로를 비교합니다. 이 중 마지막 검사에만 EGL, GLES 2,
 선형 DMA-BUF를 지원하는 GPU가 필요합니다.
 
+`render/damage`는 배율 100%와 125%에서 부분 갱신과 전체 갱신 결과를
+대조합니다. 988×668 검사 창에서 `x`를 입력하고 지우면 각각 10×23 크기의
+셀 두 개가 바뀝니다. `wayland/damage`는 매번 SHM 스냅샷에 1,840바이트를
+복사하는지 확인합니다. `wayland/vulkan_damage`는 같은 크기의 텍스처 전송과
+복원된 화면의 모든 바이트를 대조합니다. 이 수치에는 클라이언트의 버퍼 복구와
+자동화 도구의 화면 읽기 비용이 포함되지 않습니다.
+
 ```sh
+jihoop -C jway/examples/vulkan fetch --locked
+jihoop -C jterm test render/damage wayland/damage wayland/vulkan_damage
 jihoop -C jterm test wayland/input wayland/composition wayland/search wayland/resize
 jihoop -C jterm test wayland/window
 ```

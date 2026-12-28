@@ -20,6 +20,7 @@ fn usage() -> *u8 {
 
 fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena) -> bool {
     let prompt = find.create(a)
+    view.track(&app.view, a)
     var next_frame = 0
     var watches = zeroed([2]PollFd)
     while !app.ended {
@@ -36,7 +37,10 @@ fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena) -> bool {
             ui.Failed => { return false }
             ui.Wake(_, _) => { if !term.pump(app) { return false } }
             ui.Timeout => { if !term.pump(app) { return false } }
-            ui.Redraw => { if !term.resize(app, ui.rect(0, 0, w.width, w.height)) { return false } }
+            ui.Redraw => {
+                view.invalidate(&app.view)
+                if !term.resize(app, ui.rect(0, 0, w.width, w.height)) { return false }
+            }
             ui.Click(_, y) => {
                 if y < view.PAD_Y && ui.begin_move(w) { continue }
                 if !term.event(app, e) { return false }
@@ -111,7 +115,7 @@ fn main(argc: i64, argv: **u8) -> i64 {
     while i < argc {
         let arg = argv[i]
         if equal(arg, "--help") || equal(arg, "-h") { put(1, usage()); return 0 }
-        if equal(arg, "--version") { println("jterm 0.5.0"); return 0 }
+        if equal(arg, "--version") { println("jterm 0.6.0"); return 0 }
         if (equal(arg, "-e") || equal(arg, "--")) && i + 1 < argc {
             args = argv + i + 1
             break

@@ -1,25 +1,23 @@
 // The standalone window owns the shortcut and prompt. Embedded terminals
 // continue to receive their host's keyboard, clipboard and IME events.
 import gui as ui
-import tui
+import gui.widgets as widgets
 import "../mod.jhp" as term
 import "view.jhp" as view
 import "grid.jhp" as grid
 import "search.jhp" as search
 import std.arena as mem
 import std.bytes { ascii_lower }
-import std.utf8
 
 pub struct Prompt {
-    active: bool, matched: bool, paste: bool, discard: bool
-    field: view.View, input: *mem.Buffer, status: *mem.Buffer
+    active: bool, matched: bool
+    field: *widgets.Field, status: *mem.Buffer
     finder: search.Finder
 }
 
 pub fn create(a: *mem.Arena) -> *Prompt {
     let p = mem.alloc_one(Prompt, a)
-    p.field.pending = mem.buffer(a)
-    p.input = mem.buffer(a)
+    p.field = widgets.field(a, search.LIMIT)
     p.status = mem.buffer(a)
     p
 }
@@ -31,23 +29,20 @@ fn message(p: *Prompt, text: *u8) {
 }
 
 fn clear(p: *Prompt) {
-    p.discard = p.paste
-    p.input.len = 0
-    view.preedit(&p.field, null, 0, 0, 0)
+    widgets.set_value(p.field, "")
     message(p, "")
 }
 
-fn append(p: *Prompt, data: *u8, n: i64) {
-    if n <= 0 { message(p, "No text"); return }
-    if n > search.LIMIT - p.input.len { message(p, "512 byte limit"); return }
-    var i = 0
-    while i < n {
-        let cp = utf8.decode(data + i, n - i)
-        if !cp.valid || !tui.printable(cp.code) { message(p, "Use one line"); return }
-        i += cp.width
+fn edit(p: *Prompt, t: *term.Terminal, event: ui.Event) {
+    match widgets.edit(p.field, t.window, event) {
+        widgets.Changed => { message(p, "") }
+        widgets.InvalidText => { message(p, "Use one line") }
+        widgets.TooLong => { message(p, "512 byte limit") }
+        widgets.PasteUnavailable => { message(p, "No paste") }
+        widgets.Unhandled => { return }
+        widgets.Handled => {}
     }
-    mem.append(p.input, data, n)
-    message(p, "")
+    t.dirty = true
 }
 
 fn reveal(g: *grid.Grid, hit: view.Selection) {
@@ -59,10 +54,10 @@ fn reveal(g: *grid.Grid, hit: view.Selection) {
 }
 
 fn submit(p: *Prompt, t: *term.Terminal, newer: bool) {
-    if p.field.pending.len != 0 || (p.paste && !p.discard) { return }
-    if p.input.len == 0 { message(p, "Type text"); return }
+    if p.field.pending.len != 0 || (p.field.paste && !p.field.discard) { return }
+    if p.field.input.len == 0 { message(p, "Type text"); return }
     let anchor = if p.matched { t.view.selected } else { zeroed(view.Selection) }
-    let result = search.locate(&p.finder, &t.grid, p.input.data, p.input.len, anchor, newer)
+    let result = search.locate(&p.finder, &t.grid, p.field.input.data, p.field.input.len, anchor, newer)
     if result.count == 0 { message(p, "No match"); return }
     t.view.selected = result.selected
     reveal(&t.grid, result.selected)
@@ -80,6 +75,7 @@ fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
     if !p.active && !toggle { return false }
     t.dirty = true
     if toggle || code == 27 {
+        if p.active { widgets.retire(p.field) }
         clear(p)
         p.active = !p.active
         t.view.selected.dragging = false
@@ -88,57 +84,33 @@ fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
     } else if shortcut && c == 'c' {
         // Use the ordinary selection and clipboard path.
         return false
-    } else if term.paste_key(code, mods) {
-        if !p.paste {
-            p.paste = ui.request_paste(t.window)
-            p.discard = false
-            if !p.paste { message(p, "No paste") }
-        }
-    } else if mods == ui.CTRL && c == 'u' { clear(p) }
-    else if code == 8 {
-        p.input.len = tui.previous(p.input.data, p.input.len)
-        message(p, "")
-    } else if code == 13 && (mods == 0 || mods == ui.SHIFT) { submit(p, t, mods == ui.SHIFT) }
-    else if (mods & (ui.CTRL | ui.ALT | ui.SUPER)) == 0 && code <= 0x10ffff && tui.printable(code) {
-        var bytes = zeroed([4]u8)
-        let n = utf8.encode(code, &bytes)
-        append(p, &bytes[0], n)
-    }
+    } else if term.paste_key(code, mods) { edit(p, t, ui.Stroke(118, ui.CTRL)) }
+    else if mods == ui.CTRL && c == 'u' { clear(p) }
+    else if code == 13 && (mods == 0 || mods == ui.SHIFT) { submit(p, t, mods == ui.SHIFT) }
+    else { edit(p, t, ui.Stroke(code, mods)) }
     true
 }
 
 // Consume local input before terminal encoding, including clipboard
 // replies that arrive after Escape or after clearing the query.
 pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
+    if widgets.late_input(p.field, e) { return true }
     match e {
         ui.Stroke(code, mods) => { return key(p, t, code, mods) }
-        ui.Clipboard(data, n) => {
-            if !p.paste { return p.active }
-            if p.active && !p.discard { append(p, data, n); t.dirty = true }
-            p.paste = false
-            p.discard = false
+        ui.Clipboard(_, _) => {
+            if !p.field.paste { return p.active }
+            edit(p, t, e)
             return true
         }
-        ui.Commit(data, n) => {
-            if !p.active { return false }
-            view.preedit(&p.field, null, 0, 0, 0)
-            append(p, data, n)
-            t.dirty = true
-            return true
+        ui.Commit(_, _) => { if p.active { edit(p, t, e); return true } }
+        ui.Preedit(_, _, _, _) => { if p.active { edit(p, t, e); return true } }
+        ui.Focus(_) => { if p.active { edit(p, t, e) } }
+        ui.Click(_, _) => { if p.active { edit(p, t, e); return true } }
+        ui.Release(_, _) => {
+            if p.active && t.pressed == 0 { edit(p, t, e); return true }
         }
-        ui.Preedit(data, n, start, end) => {
-            if !p.active { return false }
-            view.preedit(&p.field, data, n, start, end)
-            t.dirty = true
-            return true
-        }
-        ui.Focus(focused) => {
-            if !focused && p.active { view.preedit(&p.field, null, 0, 0, 0) }
-        }
-        ui.Click(_, _) => { return p.active }
-        ui.Release(_, _) => { return p.active && t.pressed == 0 }
         ui.MouseButton(_, down, _, _) => { return p.active && (down || t.pressed == 0) }
-        ui.Motion(_, _) => { return p.active }
+        ui.Motion(_, _) => { if p.active { edit(p, t, e); return true } }
         ui.Scroll(_, _) => { return p.active }
         _ => {}
     }
@@ -153,7 +125,7 @@ pub fn paint(p: *Prompt, t: *term.Terminal) -> bool {
         if t.view.selected.active { reveal(&t.grid, t.view.selected) }
         else { message(p, "") }
     }
-    if !view.paint_search(t.window, &t.view, &t.grid, &p.field, p.input, mem.as_c_string(p.status)) { return false }
+    if !view.paint_search(t.window, &t.view, &t.grid, p.field, mem.as_c_string(p.status)) { return false }
     t.dirty = false
     true
 }

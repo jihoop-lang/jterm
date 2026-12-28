@@ -20,7 +20,7 @@ Add `$HOME/.local/bin` to PATH to run `jterm` directly with the default prefix.
 ## Build and launch a program
 
 Run `jihoop build` in the jterm checkout to build the terminal with
-[build.jhp](../build.jhp). The first build fetches compress, image, gui and tui.
+[build.jhp](../build.jhp). The first build fetches canvas, compress, image, gui and tui.
 [jihoop.lock](../jihoop.lock) records the exact commits for offline builds.
 `out/assets` points to the fonts in the selected gui checkout.
 
@@ -33,7 +33,7 @@ In a Jihoop workspace, you can obtain the exact commits from sibling Git
 histories without contacting GitHub. Run from the workspace root.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --locked --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```

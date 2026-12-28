@@ -1,0 +1,63 @@
+import gui as ui
+import canvas
+import "../src/grid.jhp" as grid
+import "../src/view.jhp" as view
+import std.arena as mem
+import std.bytes { length, equal_bytes }
+import std.testing { expect, expect_equal }
+
+struct Frame { w: ui.Window, v: view.View }
+
+fn compare(a: *Frame, b: *Frame, g: *grid.Grid) {
+    expect(view.draw(&a.w, &a.v, g) && view.draw(&b.w, &b.v, g))
+    expect(ui.stats(&b.w).full)
+    expect(equal_bytes(ui.read_pixels(&a.w), ui.read_pixels(&b.w), a.w.pixels_w * a.w.pixels_h * 4))
+}
+
+fn main(argc: i64, argv: **u8) {
+    let arena = mem.arena()
+    var g = zeroed(grid.Grid)
+    grid.init(&g, arena, 12, 6)
+    var a = zeroed(Frame)
+    var b = zeroed(Frame)
+    for f in [&a, &b] {
+        expect(ui.offscreen(&f.w, 152, 167))
+        expect(view.fonts(&f.w, &f.v, arena, argv + argc + 1, 17))
+    }
+    view.track(&a.v, arena)
+    compare(&a, &b, &g)
+    expect(ui.stats(&a.w).full)
+    grid.feed(&g, "x", 1)
+    compare(&a, &b, &g)
+    // App, gui and compositor must share the same locked canvas types.
+    let target: *canvas.Window = &a.w
+    expect_equal(canvas.stats(target).render_pixels, 460)
+    compare(&a, &b, &g)
+    expect_equal(ui.stats(&a.w).render_pixels, 0)
+    let edits: [7]*u8 = ["한", "\x1b[1;2H", "a", "\x1b[3;44m한", "\x1b[2K", "\x1b[5 q", "\x1b[?25l"]
+    for s in edits {
+        grid.feed(&g, s, length(s))
+        compare(&a, &b, &g)
+        expect(!ui.stats(&a.w).full)
+    }
+    for f in [&a, &b] {
+        f.v.selected.active = true
+        f.v.selected.end_x = 5
+    }
+    compare(&a, &b, &g)
+    for f in [&a, &b] { view.preedit(&f.v, "한", 3, 3, 3) }
+    compare(&a, &b, &g)
+    expect(ui.stats(&a.w).full)
+    for f in [&a, &b] { view.preedit(&f.v, null, 0, 0, 0) }
+    compare(&a, &b, &g)
+    expect(ui.stats(&a.w).full)
+    for f in [&a, &b] { expect(ui.resize_offscreen(&f.w, 152, 167, 150)) }
+    compare(&a, &b, &g)
+    expect(ui.stats(&a.w).full)
+    grid.feed(&g, "y", 1)
+    compare(&a, &b, &g)
+    expect(!ui.stats(&a.w).full)
+    ui.close(&a.w)
+    ui.close(&b.w)
+    mem.release(arena)
+}

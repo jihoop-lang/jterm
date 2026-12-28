@@ -1,4 +1,4 @@
-# jterm 0.5.0
+# jterm 0.6.0
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [한국어](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
@@ -6,6 +6,11 @@ A Linux terminal emulator written in Jihoop. The standalone window runs
 one shell or program on its own pseudo-terminal (PTY). The `gui` library
 handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
+
+**In 0.6.0** the standalone window tracks changes to cell contents,
+selection and both cursor positions. It repaints the whole frame when
+needed for search, composition, scrollback or inline images. Use
+**Ctrl+Shift+F** to [edit a query](#find-earlier-output) in a gui text field.
 
 **Inline images** · Run `jterm --imgcat FILE` inside the terminal to
 [preview a picture or play a GIF](#inline-images). The same renderer
@@ -37,7 +42,7 @@ Add `$HOME/.local/bin` to PATH to run `jterm` directly with the default prefix.
 ## Build from source
 
 Run `jihoop build` in the jterm checkout to build the terminal with
-[build.jhp](build.jhp). The first build fetches compress, image, gui and tui.
+[build.jhp](build.jhp). The first build fetches canvas, compress, image, gui and tui.
 [jihoop.lock](jihoop.lock) records the exact commits for offline builds.
 `out/assets` points to the fonts in the selected gui checkout.
 
@@ -50,7 +55,7 @@ In a Jihoop workspace, you can obtain the exact commits from sibling Git
 histories without contacting GitHub. Run from the workspace root.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --locked --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```
@@ -129,6 +134,15 @@ their own contents. Search is case-sensitive, matches whole characters and
 continues across automatically wrapped rows. Explicit line breaks separate
 matches. Embedded terminals keep their host's key bindings.
 
+Use the mouse or **Left** and **Right** to move through the query.
+Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
+selection by typing or pasting. Backspace removes a complete visible
+character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)
+keeps the pending Hangul syllable and clipboard request with the query.
+Closing Find discards late replies.
+
+![Finding Korean text in prior output](examples/find.png)
+
 ## Terminal behavior
 
 jterm sets `TERM=xterm-256color` and `COLORTERM=truecolor`. It handles
@@ -192,9 +206,10 @@ while visible. The PTY reports grid pixels and answers CSI `14t` and `16t`.
 ## Embed a terminal
 
 In your gui application, run `jihoop add jterm` and use `import jterm`.
-Match the application's gui revision to jterm's (`v0.7.0` here) so both
+Match the application's gui revision to jterm's (`v1.0.0` here) so both
 use the same window and event types. The host owns the window, frame,
-layout and focus. Give each session a zeroed `jterm.Terminal` and its own
+layout, focus and damage. Embedded terminals leave partial updates to
+their host. Give each session a zeroed `jterm.Terminal` and its own
 arena. The PTY, scrollback, selection and pending input are independent.
 The [standalone loop](src/main.jhp) and [offscreen example](tests/embedded.jhp)
 show the calls in context.
@@ -261,7 +276,16 @@ grid before and after fullscreen and checks all four PTY sizes.
 shared-memory paths. Only this last comparison needs EGL, GLES 2 and a GPU
 with linear DMA-BUF support.
 
+`render/damage` compares partial frames with full renders at 100% and 125%.
+In the 988×668 fixture, typing and erasing `x` changes two 10×23 cells.
+For each operation, `wayland/damage` checks a 1,840-byte SHM snapshot
+update. `wayland/vulkan_damage` checks the same texture upload size
+and compares the restored output byte for byte. These counts exclude
+the client buffer repair and the automation readback.
+
 ```sh
+jihoop -C jway/examples/vulkan fetch --locked
+jihoop -C jterm test render/damage wayland/damage wayland/vulkan_damage
 jihoop -C jterm test wayland/input wayland/composition wayland/search wayland/resize
 jihoop -C jterm test wayland/window
 ```

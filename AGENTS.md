@@ -117,7 +117,8 @@ When refreshing them, keep this section with the project.
   `src/grid.jhp` and line wrapping on resize in `src/reflow.jhp`. Use
   `tui` for character boundaries and column widths.
 - Draw cells through the public `gui` API in `src/view.jhp`. Keep keyboard
-  layouts, clipboard protocols and display polling in `gui`. On resize,
+  layouts, clipboard protocols and display polling in `canvas` through `gui`.
+  Use `gui.widgets` for the local search field. On resize,
   keep the grid and the PTY dimensions in sync.
 - Leave language switching and composition to the desktop input method
   (Fcitx 5 or IBus). Display `Preedit` locally and send each `Commit` to
@@ -135,6 +136,8 @@ Register core groups in `tests/main.jhp` and display or cross-build groups in
   input, `grid/reflow` for wrapping and `keys/composition` for text input.
 - Use `pty/isolation` for multiple sessions, `render/embedded` for host
   coordinates and PTY exit, and `render/cells` for offscreen drawing.
+  Use `render/damage` and `wayland/damage` for cell updates. Fetch the
+  locked `jway/examples/vulkan` dependencies before `wayland/vulkan_damage`.
   Use `wayland/composition` for
   focus and preedit, `wayland/resize` for fullscreen restoration and
   `wayland/window` for a hardware DMA-BUF and SHM comparison on jway.

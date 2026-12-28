@@ -19,3 +19,10 @@ pub fn test_cells(ctx: *Context) {
     ctx.timeout_ms = 30000
     jihoop(ctx, ["run", "--offline", ctx.opt, "tests/render.jhp"])
 }
+
+// Compare partial frames with complete renders after cursor, width, selection and IME changes.
+pub fn test_damage(ctx: *Context) {
+    unset_env(ctx, "JTERM_FONT")
+    assets(ctx)
+    jihoop(ctx, ["run", "--offline", ctx.opt, "tests/changes.jhp"])
+}
