@@ -342,8 +342,8 @@ fn extend(g: *Grid, s: *u8, n: i64) -> bool {
     if used == 0 || used + n > prev.text.len { return false }
     var c = *prev
     copy_bytes(&c.text[used], s, n)
-    let glyph = tui.glyph(&c.text[0], used + n)
-    if glyph.bytes != used + n && !(tui.scalar(s, n) == 0x200d && c.width == 2) { return false }
+    let glyph = tui.glyph_prefix(&c.text[0], used + n)
+    if glyph.bytes != used + n { return false }
     c.bytes = (used + n) as u8
     let fits = x + glyph.cells <= g.cols
     if glyph.cells == c.width as i64 || (!fits && !g.autowrap) {

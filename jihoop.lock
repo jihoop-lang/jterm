@@ -7,4 +7,4 @@ pin "gui" git "https://github.com/jihoop-lang/gui.git" tag "v0.6.0" commit "bd0f
 pin "gui/compress" git "https://github.com/jihoop-lang/compress.git" tag "v0.1.2" commit "edf09c5d72b11d21cc75b2aca118f1a019ea08f2"
 pin "gui/image" git "https://github.com/jihoop-lang/image.git" rev "b3a15a0487ecc7c976ad25b674f3c7cc2da2cac2" commit "b3a15a0487ecc7c976ad25b674f3c7cc2da2cac2"
 pin "gui/image/compress" git "https://github.com/jihoop-lang/compress.git" tag "v0.1.2" commit "edf09c5d72b11d21cc75b2aca118f1a019ea08f2"
-pin "tui" git "https://github.com/jihoop-lang/tui.git" tag "v0.2.1" commit "6285c0d887cd57c6b20848b290983d462b0dc8ae"
+pin "tui" git "https://github.com/jihoop-lang/tui.git" rev "8e592bafb8ee6c884f7cf707c4d9f097af80ccc2" commit "8e592bafb8ee6c884f7cf707c4d9f097af80ccc2"

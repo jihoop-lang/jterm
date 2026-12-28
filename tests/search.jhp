@@ -6,6 +6,7 @@ import "../mod.jhp" as term
 import gui as ui
 import std.arena as mem
 import std.bytes { equal, length }
+import std.testing { expect, expect_equal }
 
 fn output(g: *grid.Grid, text: *u8) { grid.feed(g, text, length(text)); }
 
@@ -45,6 +46,23 @@ pub fn test_clusters() -> i64 {
         !copied(a, &g, clipped.selected, "❤️") { return 5 }
     mem.release(a)
     0
+}
+
+// Find and copy joined emoji as whole cells when the PTY splits every byte.
+pub fn test_joined() {
+    let a = mem.arena()
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 40, 3)
+    let text: *u8 = "👩‍⚕️❤‍🔥"
+    for i in 0..length(text) { grid.feed(&g, text + i, 1) }
+    let hit = latest(f, &g, text)
+    expect_equal(hit.count, 1)
+    expect_equal(g.page.x, 4)
+    expect(copied(a, &g, hit.selected, text))
+    expect_equal(latest(f, &g, "👩").count, 0)
+    expect_equal(latest(f, &g, "🔥").count, 0)
+    mem.release(a)
 }
 
 // Join a soft wrap from history to the screen, omitting padding but keeping typed spaces.

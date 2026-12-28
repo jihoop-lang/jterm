@@ -146,6 +146,8 @@ The main screen and its history share 1,024 rows. A cell holds up to
 shifts the text after it by two cells even if its bytes arrive separately.
 With wrapping disabled, a heart that gains its variation selector in the
 last column stays in that column and copies as the complete emoji.
+Search and copy also keep `👩‍⚕️` and `❤‍🔥` intact when the PTY sends their
+parts in separate reads.
 
 For color emoji, install Noto Color Emoji
 and a compatible PangoCairo (`libpangocairo-1.0.so.0`). Run
