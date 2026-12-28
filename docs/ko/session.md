@@ -2,7 +2,7 @@
 
 ## Jihoop으로 설치하기
 
-Git과 [Jihoop 0.20.1](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
+Git과 [Jihoop 0.21.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](../../project.jhp)에 지정한 실행 파일을 빌드하고
 고정된 gui 버전의 나눔고딕 글꼴을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 

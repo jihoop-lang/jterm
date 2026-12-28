@@ -1,4 +1,5 @@
 import "../testing/fixture.jhp" { exists, terminal }
+import "../project.jhp" as manifest
 import std.task { Context, set_env, unset_env }
 import std.testing { expect, expect_command, AnyOutput, exact, includes }
 
@@ -19,7 +20,8 @@ pub fn test_help(ctx: *Context) {
 
 // Print the package version.
 pub fn test_version(ctx: *Context) {
-    expect_command(ctx, [terminal(ctx), "--version"], 0, exact("jterm 0.4.2\n"), exact(""))
+    let version = manifest.project().version
+    expect_command(ctx, [terminal(ctx), "--version"], 0, exact(format(ctx.mem, f"jterm {version}\n")), exact(""))
 }
 
 // Reject a missing program.

@@ -1,4 +1,4 @@
-# jterm 0.4.2
+# jterm 0.5.0
 
 [사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트](tests/main.jhp) · [CI](ci.jhp)
 
@@ -19,7 +19,7 @@ Jem의 터미널 패널에서도 같은 기능을 쓸 수 있습니다.
 
 ## Jihoop으로 설치하기
 
-Git과 [Jihoop 0.20.1](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
+Git과 [Jihoop 0.21.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](project.jhp)에 지정한 실행 파일을 빌드하고
 고정된 gui 버전의 나눔고딕 글꼴을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
@@ -187,7 +187,7 @@ PNG, JPEG, GIF, BMP, QOI, 정지 무손실 WebP를 표시합니다. 이미지는
 ## 다른 창에 터미널 넣기
 
 gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오세요.
-창과 이벤트 타입을 공유하려면 앱의 gui 버전을 jterm이 쓰는 버전(현재 `v0.6.0`)과
+창과 이벤트 타입을 공유하려면 앱의 gui 버전을 jterm이 쓰는 버전(현재 `v0.7.0`)과
 맞추세요. 창, 프레임, 배치와 포커스는 앱이
 관리합니다. 각 세션에 0으로 초기화한 `jterm.Terminal`과 별도의 아레나를
 할당하세요. PTY, 이전 출력, 선택 영역과 대기 중인 입력은 세션마다 독립적입니다.

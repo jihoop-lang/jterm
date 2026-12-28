@@ -20,6 +20,7 @@ layout-aware keys still work.
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
 | Copy the selection or paste text | Ctrl+Shift+C or Ctrl+Shift+V. Shift+Insert also pastes. |
 | Read earlier output | Mouse wheel or Shift+PageUp and Shift+PageDown |
+| Find text in a standalone window | Ctrl+Shift+F |
 | Enlarge, shrink or reset the font | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
@@ -27,6 +28,18 @@ layout-aware keys still work.
 The clipboard accepts up to 256 KiB of UTF-8 text per transfer.
 Control bytes are filtered and bracketed paste is used when requested by
 the application. Pasting line breaks into a shell can run commands.
+
+## Find earlier output
+
+Press **Ctrl+Shift+F**, type `한글` and press **Enter** to select the newest
+match. Press **Enter** again to search backward or **Shift+Enter** to move
+forward. Both directions wrap. **Ctrl+Shift+C** copies the match.
+**Escape** closes the prompt and leaves the text selected.
+
+Search uses the current screen and scrollback. It matches whole characters
+and crosses soft wraps. An explicit line break ends a match. The query
+stays local while the program runs. Embedded terminals use their host's
+shortcuts.
 
 ## Grid and scrollback
 
