@@ -1,4 +1,5 @@
 import gui as ui
+import gui.design as d
 import std.arena as mem
 import std.bytes { length }
 import "../src/grid.jhp" as grid
@@ -35,7 +36,7 @@ fn check(w: *ui.Window, a: *mem.Arena, v: *view.View, g: *grid.Grid) -> i64 {
     send(g, "한\x1b[48;2;35;102;164m \x1b[0m")
     if !view.draw(w, v, g) { return 3 }
     if visible(w, x, y, cw * 2, ch) < 30 || pixel(w, x + cw * 2, y) != 0x2366a4 ||
-       pixel(w, x + cw * 3, y) != 0x8ce3c7 || pixel(w, x + cw * 4, y) != grid.BG { return 4 }
+       pixel(w, x + cw * 3, y) != d.ACCENT || pixel(w, x + cw * 4, y) != grid.BG { return 4 }
     send(g, "\x1b[?25l\x1b[2;1H╭──╮\r\n│  │\r\n╰──╯")
     if !view.draw(w, v, g) { return 5 }
     if pixel(w, x + cw * 3, y) != grid.BG { return 6 }
@@ -51,12 +52,12 @@ fn check(w: *ui.Window, a: *mem.Arena, v: *view.View, g: *grid.Grid) -> i64 {
     }
     send(g, "\x1b[?25h\x1b[6;1H")
     view.preedit(v, "한글", 6, 3, 6)
-    if !view.draw(w, v, g) || pixel(w, x, y + ch * 5) != 0x23453f ||
-       pixel(w, x + cw * 2, y + ch * 5) != 0x314d71 || grid.at(g, 0, 5).bytes != 0 { return 9 }
+    if !view.draw(w, v, g) || pixel(w, x, y + ch * 5) != d.CONTROL ||
+       pixel(w, x + cw * 2, y + ch * 5) != d.SELECTION || grid.at(g, 0, 5).bytes != 0 { return 9 }
     send(g, "\x1b[6;16H")
     view.preedit(v, "A한글", 7, 7, 7)
-    if !view.draw(w, v, g) || pixel(w, x + 11 * cw, y + ch * 5) != 0x23453f ||
-       pixel(w, x + 16 * cw - 1, y + ch * 5 + 5) != 0x8ce3c7 { return 12 }
+    if !view.draw(w, v, g) || pixel(w, x + 11 * cw, y + ch * 5) != d.CONTROL ||
+       pixel(w, x + 16 * cw - 1, y + ch * 5 + 5) != d.ACCENT { return 12 }
     view.preedit(v, null, 0, 0, 0)
     if !ui.resize_offscreen(w, 220, 170, 180) || !view.draw(w, v, g) { return 10 }
     if pixel(w, (x + cw * 2 + 1) * 3 / 2, (y + 1) * 3 / 2) != 0x2366a4 { return 11 }

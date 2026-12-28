@@ -4,7 +4,7 @@
 
 Git과 [Jihoop 0.21.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](../../project.jhp)에 지정한 실행 파일을 빌드하고
-고정된 gui 버전의 나눔고딕 글꼴을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
+gui에 들어 있는 IBM Plex와 나눔고딕을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
 ```sh
 jihoop install jterm
@@ -19,8 +19,8 @@ jihoop tool run jterm
 ## 소스 빌드와 프로그램 실행
 
 jterm 저장소에서 `jihoop build`를 실행하면 [build.jhp](../../build.jhp)가
-터미널을 빌드합니다. 처음 빌드할 때 canvas, compress, image, gui, tui를 가져옵니다.
-[jihoop.lock](../../jihoop.lock)은 오프라인 빌드에도 같은 소스를 쓰도록 각 커밋을 기록합니다.
+터미널을 빌드합니다. 처음 빌드할 때 [jihoop.lock](../../jihoop.lock)에 기록한
+커밋으로 canvas, compress, image, gui, tui를 가져옵니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
 ```sh
@@ -67,8 +67,9 @@ PTY를 열 때 `/dev/ptmx`와 Linux의 `TIOCGPTPEER` ioctl을 사용합니다. �
 `JIHOOP_GUI_SHM=1`을 주면 Wayland에서 공유 메모리를 씁니다.
 
 기본 글자 크기는 논리 픽셀 기준 17이고 9부터 48까지 조절할 수 있습니다.
-Hack, Adwaita Mono, Liberation Mono 순으로 글꼴을 찾고 한글이나 빠진 글자는
-gui에 포함된 나눔고딕으로 표시합니다. `JTERM_FONT`에 TrueType 파일 경로를
-지정하면 기본 글꼴을 바꿀 수 있습니다. 실행 파일을 다른 곳으로 옮겼다면
+터미널에는 IBM Plex Mono의 기본체, 굵은체, 기울임체, 굵은 기울임체를 쓰고
+검색창에는 IBM Plex Sans를 씁니다. 각 글꼴에 없는 글자는 나눔고딕으로 표시합니다.
+`JTERM_FONT`에 TrueType 파일 경로를 지정하면 터미널의 네 가지 서식에 모두
+같은 글꼴을 씁니다. 실행 파일을 다른 곳으로 옮겼다면
 `JIHOOP_GUI_ASSETS`에 글꼴 디렉터리의 절대 경로를 지정하세요.
 jterm 저장소 안에서는 `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`로 설정합니다.

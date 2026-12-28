@@ -1,0 +1,64 @@
+import gui as ui
+import gui.design as d
+import "grid.jhp" as grid
+
+pub struct Scrollbar { private hot: bool, private held: bool, private grip: i64, private last_y: i64 }
+
+pub fn active(b: *Scrollbar) -> bool { b.hot || b.held }
+
+fn thumb(r: ui.Rect, g: *grid.Grid) -> ui.Rect {
+    let p = &g.page
+    let h = grid.clamp(r.height * g.rows / (g.rows + p.history), 12, r.height)
+    let top = (r.height - h) * (p.history - p.offset) + p.history / 2
+    ui.rect(r.x, r.y + top / p.history, r.width, h)
+}
+
+pub fn input(b: *Scrollbar, g: *grid.Grid, r: ui.Rect, e: ui.Event, enabled: bool, dirty: *bool) -> bool {
+    var x = 0
+    var y = 0
+    var press = false
+    var release = false
+    match e {
+        ui.Motion(px, py) => { x = px; y = py }
+        ui.Click(px, py) => { x = px; y = py; press = true }
+        ui.Release(px, py) => { x = px; y = py; release = true }
+        ui.Leave => {
+            if b.hot { b.hot = false; *dirty = true }
+            return false
+        }
+        _ => { return false }
+    }
+    let hit = enabled && ui.contains(r, x, y)
+    if hit != b.hot { b.hot = hit; *dirty = true }
+    if !b.held && !(hit && press) { return false }
+    *dirty = true
+    if r.height == 0 { b.held = false; return true }
+    let t = thumb(r, g)
+    if press {
+        b.held = true
+        b.last_y = y
+        if ui.contains(t, x, y) { b.grip = y - t.y; return true }
+        b.grip = t.height / 2
+    }
+    // A click without motion must not quantize the current row to the
+    // nearest pixel when history is much taller than the window.
+    if press || b.last_y != y {
+        let travel = r.height - t.height
+        let top = grid.clamp(y - b.grip - r.y, 0, travel)
+        g.page.offset = ((travel - top) * g.page.history + travel / 2) / travel
+        b.last_y = y
+    }
+    if release { b.held = false }
+    true
+}
+
+pub fn draw(w: *ui.Window, b: *Scrollbar, g: *grid.Grid, r: ui.Rect) -> bool {
+    let show = active(b)
+    if !show && g.page.offset == 0 { return true }
+    if r.height == 0 { return true }
+    let t = thumb(r, g)
+    if !show { return ui.fill(w, ui.rect(t.x + 5, t.y, 3, t.height), d.QUIET) }
+    let ink = if b.held { d.ACCENT } else { d.SECONDARY }
+    ui.fill(w, ui.rect(r.x + 6, r.y, 1, r.height), d.RULE) &&
+    ui.fill(w, ui.rect(t.x + 4, t.y, 5, t.height), ink)
+}

@@ -1,7 +1,7 @@
 # Embed a terminal in a gui window
 
 In your gui application, run `jihoop add jterm` and use `import jterm`.
-Match the application's gui revision to jterm's (`v1.0.0` here) so both
+Match the application's gui revision to jterm's so both
 use the same window and event types. The host owns the window, frame,
 layout, focus and damage. Embedded terminals leave partial updates to
 their host. Give each session a zeroed `jterm.Terminal` and its own
@@ -15,8 +15,14 @@ show the calls in context.
    window thread. Pass a gui rectangle, a shared `CellFont` or just its
    pixel size, and a null-terminated argument vector. A return value of
    zero means the program started. `jterm.shell(entries)` selects the default.
+   To share all four styles, call `jterm.font_family(window, entries, pixels, null)`
+   once and pass the result as the fifth argument of `jterm.open_with_fonts`.
+   Supply a custom font path instead of `null` to override the family. Check
+   `family.regular.face` for a failed load before opening the session.
 2. Forward input and focus with `jterm.event(t, event)` in window
-   coordinates. Call `jterm.resize(t, area)` when the rectangle changes.
+   coordinates. Send `gui.Leave` when the pointer leaves the terminal
+   pane and keep forwarding drag events through release.
+   Call `jterm.resize(t, area)` when the rectangle changes.
    The grid dimensions are `t.grid.cols` and `t.grid.rows`.
 3. Reserve two `PollFd` entries per live session. Use the timeout returned
    by `jterm.watch(t, fds, timeout)` with `gui.poll_with_fds`. Call

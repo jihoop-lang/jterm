@@ -2,6 +2,8 @@ import "../../jway/automation.jhp" as way
 import "../testing/fixture.jhp" { headless }
 import "../testing/terminal.jhp" as term
 import "../testing/grid.jhp" as grid
+import gui.design as design
+import gui.testing.pixels as px
 import std.result { Ok, Err }
 import std.task { Context, read, set_env, jihoop }
 import std.testing { expect, expect_equal, fail }
@@ -34,6 +36,67 @@ echo ready >ready; exec bash --noprofile --norc`])
     way.close(d)
 }
 
+// Copy a file path with two clicks and a whole logical line with three.
+pub fn test_selection(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", `printf 'edit (src/grid.jhp) now\nnext line\n'
+exec dd bs=1 count=3 status=none of=result`])
+    term.wait_file("result", "")
+    let width = way.info(w).width
+    let path = (13 * width + 75) * 4
+    let start = (13 * width + 15) * 4
+    way.motion(w, 130, 20)
+    way.click(w)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.rgb(img, path) == design.SELECTION)
+    way.key(w, "Ctrl+Shift+c")
+    way.sync(w)
+    expect_equal(way.clipboard_get(d), "src/grid.jhp")
+    way.motion(w, 30, 20)
+    for i in 0..3 { way.click(w) }
+    way.wait_pixels(w, fn img => px.rgb(img, start) == design.SELECTION && px.rgb(img, path) == design.SELECTION)
+    way.key(w, "Ctrl+Shift+c")
+    way.sync(w)
+    expect_equal(way.clipboard_get(d), "edit (src/grid.jhp) now")
+    term.line(w, "ok")
+    expect_equal(way.wait(w.app), 0)
+    expect_equal(read(ctx, "result"), "ok\n")
+    way.close(d)
+}
+
+// Reveal the gutter on hover, drag to the oldest line, then restore the live screen.
+pub fn test_scrollbar(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", `stty -echo -icanon
+printf '\033[48;2;53;103;141m first\033[0m\n'
+seq 1 90
+exec dd bs=1 count=3 status=none of=result`])
+    term.wait_file("result", "")
+    let width = way.info(w).width
+    let top = (13 * width + 15) * 4
+    let track = (640 * width + width - 6) * 4
+    let cursor = (640 * width + 15) * 4
+    way.wait_pixels(w, fn img => px.rgb(img, cursor) == design.ACCENT)
+    way.motion(w, width - 6, 640)
+    way.wait_pixels(w, fn img => px.rgb(img, track) == design.SECONDARY)
+    way.button(w, "left", true)
+    way.wait_pixels(w, fn img => px.rgb(img, track) == design.ACCENT)
+    way.motion(w, 500, 12)
+    way.button(w, "left", false)
+    way.wait_pixels(w, fn img => px.rgb(img, top) == 0x35678d)
+    way.drag(w, width - 6, 20, width - 6, 654, 3)
+    way.wait_pixels(w, fn img => px.rgb(img, cursor) == design.ACCENT && px.rgb(img, track) == design.SECONDARY)
+    way.motion(w, 500, 640)
+    way.wait_pixels(w, fn img => px.rgb(img, track) == design.CANVAS)
+    expect_equal(read(ctx, "result"), "")
+    term.line(w, "ok")
+    expect_equal(way.wait(w.app), 0)
+    expect_equal(read(ctx, "result"), "ok\n")
+    way.close(d)
+}
+
 // Find Korean text in scrollback, copy across a soft wrap and type only after Escape.
 pub fn test_search(ctx: *Context) {
     headless(ctx, false)
@@ -49,17 +112,18 @@ exec dd bs=1 count=3 status=none of=result`])
     let width = way.info(w).width
     let recent = ((13 + 26 * 23) * width + 15) * 4
     let old = ((13 + 23) * width + 15) * 4
-    let selected = "\x71\x4d\x31\xff"
+    let top = 2 * width * 4
+    let bottom = 664 * width * 4
     way.key(w, "Ctrl+Shift+f")
     way.text(w, "", "하", 3, 3)
     way.text(w, "한", "그", 3, 3)
     way.text(w, "글", "", -1, -1)
     way.key(w, "Return")
-    way.wait_pixels(w, fn img => img[recent..recent + 4] == selected)
+    way.wait_pixels(w, fn img => px.rgb(img, recent) == design.ACCENT && px.rgb(img, top) == design.PANEL)
     way.key(w, "Return")
-    way.wait_pixels(w, fn img => img[old..old + 4] == selected)
+    way.wait_pixels(w, fn img => px.rgb(img, old) == design.ACCENT && px.rgb(img, bottom) == design.PANEL)
     way.key(w, "Shift+Return")
-    way.wait_pixels(w, fn img => img[recent..recent + 4] == selected)
+    way.wait_pixels(w, fn img => px.rgb(img, recent) == design.ACCENT)
     way.key(w, "Ctrl+Shift+c")
     way.sync(w)
     expect_equal(way.clipboard_get(d), "한글")
@@ -68,17 +132,11 @@ exec dd bs=1 count=3 status=none of=result`])
     way.sync(w)
     let before_paste = way.info(w).frame
     way.key(w, "Ctrl+Shift+v")
-    // The shared field uses proportional glyph advances. Wait until the
-    // caret follows the pasted query, beyond the empty field at x=74.
-    way.wait_pixels_after(w, before_paste, 4000, fn img => {
-        for x in 100..141 {
-            let caret = (652 * width + x) * 4
-            if img[caret..caret + 4] == "\xc7\xe3\x8c\xff" { return true }
-        }
-        false
-    })
+    // The bar stays above this selection. Wait for the proportional
+    // caret to move past the empty field as the clipboard reply arrives.
+    way.wait_pixels_after(w, before_paste, 4000, fn img => px.has(img, width, 63, 20, 108, 21, design.ACCENT))
     way.key(w, "Return")
-    way.wait_pixels(w, fn img => img[old..old + 4] == selected)
+    way.wait_pixels(w, fn img => px.rgb(img, old) == design.ACCENT)
     // Make a missed copy observable even though the original query was pasted.
     way.clipboard_set(d, "unchanged")
     way.sync(w)
@@ -89,13 +147,51 @@ exec dd bs=1 count=3 status=none of=result`])
     // Wait for the search bar to be removed. A protocol pong may be
     // written while the keyboard event is still in the client's queue.
     way.wait_pixels_after(w, before_close, 4000, fn img => {
-        let at = 664 * width * 4
-        img[at..at + 4] != "\x43\x2e\x20\xff" && img[old..old + 4] == selected
+        px.rgb(img, bottom) == design.CANVAS && px.rgb(img, old) == design.SELECTION
     })
     expect_equal(read(ctx, "result"), "")
     way.key(w, "Ctrl+Shift+c")
     way.sync(w)
     expect_equal(way.clipboard_get(d), "0한글")
+    expect_equal(read(ctx, "result"), "")
+    term.line(w, "ok")
+    expect_equal(way.wait(w.app), 0)
+    expect_equal(read(ctx, "result"), "ok\n")
+    way.close(d)
+}
+
+// Navigate by mouse and arrow keys, cancel a press and dismiss Find on a narrow window.
+pub fn test_search_buttons(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", `stty -echo -icanon
+printf 'path one\npath two\n'
+exec dd bs=1 count=3 status=none of=result`])
+    term.wait_file("result", "")
+    let width = way.info(w).width
+    let recent = (36 * width + 15) * 4
+    let oldest = (13 * width + 15) * 4
+    way.key(w, "Ctrl+Shift+f")
+    way.type_text(w, "path")
+    way.wait_pixels(w, fn img => px.at(img, width, 0, 640) == design.PANEL)
+    way.motion(w, width - 88, 648)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.rgb(img, recent) == design.ACCENT)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.rgb(img, oldest) == design.ACCENT)
+    way.motion(w, width - 60, 648)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.rgb(img, recent) == design.ACCENT)
+    way.drag(w, width - 22, 648, width - 22, 595, 1)
+    way.key(w, "Up")
+    way.wait_pixels(w, fn img => px.rgb(img, oldest) == design.ACCENT)
+    way.key(w, "Down")
+    way.wait_pixels(w, fn img => px.rgb(img, recent) == design.ACCENT)
+    let small = way.resize(w, 220, 162)
+    way.wait_pixels(w, fn img => px.at(img, small.width, 0, 146) == design.PANEL)
+    way.motion(w, 200, 146)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, small.width, 0, 146) == design.CANVAS)
     expect_equal(read(ctx, "result"), "")
     term.line(w, "ok")
     expect_equal(way.wait(w.app), 0)
@@ -111,7 +207,7 @@ pub fn test_composition(ctx: *Context) {
     term.wait_nonempty("ready")
     term.wait_file("result", "")
     let caret = (13 * way.info(w).width + 15) * 4
-    let empty = way.wait_pixels(w, fn img => img[caret..caret + 4] == "\xc7\xe3\x8c\xff")
+    let empty = way.wait_pixels(w, fn img => px.rgb(img, caret) == design.ACCENT)
     match way.try_text(w, "", "한", 1, 1) {
         Err(message) => expect(contains(message, "rejected"))
         Ok(_) => fail("accepted a cursor inside a UTF-8 code point")
@@ -193,12 +289,11 @@ fn character(ctx: *Context, vulkan: bool) {
     term.wait_nonempty("ready")
     let start = (12 * 988 + 14) * 4
     let next = start + 10 * 4
-    let accent = "\xc7\xe3\x8c\xff"
-    let original = way.wait_pixels(w, fn img => img[start..start + 4] == accent)
+    let original = way.wait_pixels(w, fn img => px.rgb(img, start) == design.ACCENT)
     expect(way.output(d) == original)
     let frame = way.info(w).frame
     way.key(w, "x")
-    let typed = way.wait_pixels_after(w, frame, 4000, fn img => img[next..next + 4] == accent)
+    let typed = way.wait_pixels_after(w, frame, 4000, fn img => px.rgb(img, next) == design.ACCENT)
     let a = way.info(w)
     expect_equal(a.damage_pixels, 20 * 23)
     expect_equal(a.copied, 20 * 23 * 4)
@@ -210,7 +305,7 @@ fn character(ctx: *Context, vulkan: bool) {
     expect_equal(changed.upload_bytes, if vulkan { a.copied } else { 0 })
     expect(changed.frame_ns >= 0)
     way.key(w, "BackSpace")
-    let erased = way.wait_pixels_after(w, a.frame, 4000, fn img => img[start..start + 4] == accent)
+    let erased = way.wait_pixels_after(w, a.frame, 4000, fn img => px.rgb(img, start) == design.ACCENT)
     let b = way.info(w)
     expect_equal(b.damage_pixels, 20 * 23)
     expect_equal(b.copied, 20 * 23 * 4)

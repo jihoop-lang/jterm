@@ -2,11 +2,12 @@ import std.arena as mem
 import std.bytes { copy_bytes }
 import tui
 import gui as ui
+import gui.design as d
 import "transfer.jhp" as wire
 import "pictures.jhp" as pictures
 
-pub const BG = 0x10151e
-pub const FG = 0xdce5ee
+pub const BG = d.CANVAS
+pub const FG = d.TEXT
 pub const WIDTH = 512
 pub const HEIGHT = 256
 const LINES = 1024

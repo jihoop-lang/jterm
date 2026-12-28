@@ -1,6 +1,13 @@
 import "../testing/fixture.jhp" { assets }
 import "images.jhp" { drawing }
-import std.task { Context, jihoop, unset_env }
+import "graphics.jhp" as graphics
+import "../mod.jhp" as term
+import "../src/find.jhp" as find
+import gui as ui
+import std.env
+import std.string { to_c }
+import std.task { Context, getenv, jihoop, unset_env }
+import std.testing { expect, expect_equal }
 
 // Clip, blend, scroll and invalidate inline image textures.
 pub fn test_images() -> i64 { drawing() }
@@ -25,4 +32,49 @@ pub fn test_damage(ctx: *Context) {
     unset_env(ctx, "JTERM_FONT")
     assets(ctx)
     jihoop(ctx, ["run", "--offline", ctx.opt, "tests/changes.jhp"])
+}
+
+// Join double and weighted rules and draw blocks and Braille at three scales.
+pub fn test_graphics() { graphics.check() }
+
+// Keep every cursor shape visible on the default canvas, the accent and white cells.
+pub fn test_cursor() { graphics.cursor() }
+
+// Load four styles, honor a custom face and share a partial family with an embedded terminal.
+pub fn test_family(ctx: *Context) {
+    assets(ctx)
+    let a = ctx.mem
+    let dir = getenv(ctx, "JIHOOP_GUI_ASSETS")
+    var empty: [1]*u8 = [null]
+    let entries = env.with_value(a, &empty[0], "JIHOOP_GUI_ASSETS", to_c(a, dir))
+    var w = zeroed(ui.Window)
+    expect(ui.offscreen(&w, 260, 160))
+    expect(term.font_family(&w, entries, 8, null).regular.face == null)
+    expect(term.font_family(&w, entries, 49, null).regular.face == null)
+    let missing = to_c(a, format(a, f"{ctx.tmp}/missing.ttf"))
+    expect(term.font_family(&w, entries, 17, missing).regular.face == null)
+    let custom = term.font_family(&w, entries, 17, to_c(a, format(a, f"{dir}/IBMPlexMono-Italic.ttf")))
+    expect(custom.regular.face != null && custom.bold.face == custom.regular.face)
+    var fonts = term.font_family(&w, entries, 17, null)
+    expect(fonts.regular.face != null && fonts.regular.face != fonts.bold.face)
+    expect(fonts.italic.face != null && fonts.italic.face != fonts.regular.face)
+    expect(fonts.bold_italic.face != null && fonts.bold_italic.face != fonts.bold.face)
+    expect(fonts.regular.fallback[0] != null && fonts.bold.fallback[0] != fonts.regular.fallback[0])
+    fonts.italic = zeroed(ui.CellFont)
+    fonts.bold_italic = zeroed(ui.CellFont)
+    fonts.bold.pixels = 32
+    var t = zeroed(term.Terminal)
+    var argv: [2]*u8 = ["/bin/true", null]
+    expect_equal(term.open_with_fonts(&t, &w, a, ui.rect(0, 0, 260, 160), fonts, &argv[0], entries), 0)
+    expect(t.view.italic.face == fonts.regular.face && t.view.bold_italic.face == fonts.bold.face)
+    expect_equal(t.view.bold.pixels, 17)
+    expect_equal(t.view.bold_italic.pixels, 17)
+    // A custom terminal can still open Find when a separately packaged
+    // interface font has disappeared since the session started.
+    let prompt = find.create(a)
+    let absent = env.with_value(a, entries, "JIHOOP_GUI_ASSETS", missing)
+    expect(find.capture(prompt, &t, ui.Stroke('f', ui.CTRL | ui.SHIFT)))
+    expect(ui.clear(&w, 0) && find.paint(prompt, &t, absent) && ui.present(&w))
+    term.close(&t)
+    ui.close(&w)
 }

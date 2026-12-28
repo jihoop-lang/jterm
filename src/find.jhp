@@ -1,6 +1,8 @@
 // The standalone window owns the shortcut and prompt. Embedded terminals
 // continue to receive their host's keyboard, clipboard and IME events.
 import gui as ui
+import gui.design as d
+import gui.icons as icons
 import gui.widgets as widgets
 import "../mod.jhp" as term
 import "view.jhp" as view
@@ -13,6 +15,8 @@ pub struct Prompt {
     active: bool, matched: bool
     field: *widgets.Field, status: *mem.Buffer
     finder: search.Finder
+    private face: *ui.Face
+    private controls: ui.Controls, private actions: [3]ui.Rect
 }
 
 pub fn create(a: *mem.Arena) -> *Prompt {
@@ -78,7 +82,9 @@ fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
         if p.active { widgets.retire(p.field) }
         clear(p)
         p.active = !p.active
-        t.view.selected.dragging = false
+        p.controls = zeroed(ui.Controls)
+        p.actions = zeroed([3]ui.Rect)
+        view.stop_drag(&t.view)
         view.preedit(&t.view, null, 0, 0, 0)
         ui.enable_text_input(t.window, if p.active { ui.PlainText } else { ui.TerminalText });
     } else if shortcut && c == 'c' {
@@ -87,8 +93,19 @@ fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
     } else if term.paste_key(code, mods) { edit(p, t, ui.Stroke(118, ui.CTRL)) }
     else if mods == ui.CTRL && c == 'u' { clear(p) }
     else if code == 13 && (mods == 0 || mods == ui.SHIFT) { submit(p, t, mods == ui.SHIFT) }
+    else if mods == 0 && (code == ui.UP || code == ui.DOWN) { submit(p, t, code == ui.DOWN) }
     else { edit(p, t, ui.Stroke(code, mods)) }
     true
+}
+
+fn pointer(p: *Prompt, t: *term.Terminal, e: ui.Event) {
+    let hover = p.controls.hover
+    let press = p.controls.pressed
+    let action = ui.input(&p.controls, &p.actions[0], 3, e)
+    if p.controls.hover != hover || p.controls.pressed != press { t.dirty = true }
+    edit(p, t, e)
+    if action == 2 { key(p, t, 27, 0); }
+    else if action >= 0 { submit(p, t, action == 1) }
 }
 
 // Consume local input before terminal encoding, including clipboard
@@ -104,20 +121,89 @@ pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
         }
         ui.Commit(_, _) => { if p.active { edit(p, t, e); return true } }
         ui.Preedit(_, _, _, _) => { if p.active { edit(p, t, e); return true } }
-        ui.Focus(_) => { if p.active { edit(p, t, e) } }
-        ui.Click(_, _) => { if p.active { edit(p, t, e); return true } }
+        ui.Focus(_) => { if p.active { pointer(p, t, e) } }
+        ui.Click(_, _) => { if p.active { pointer(p, t, e); return true } }
         ui.Release(_, _) => {
-            if p.active && t.pressed == 0 { edit(p, t, e); return true }
+            if p.active && t.pressed == 0 { pointer(p, t, e); return true }
         }
         ui.MouseButton(_, down, _, _) => { return p.active && (down || t.pressed == 0) }
-        ui.Motion(_, _) => { if p.active { edit(p, t, e); return true } }
+        ui.Motion(_, _) => { if p.active { pointer(p, t, e); return true } }
+        ui.Leave => { if p.active { pointer(p, t, e) } }
         ui.Scroll(_, _) => { return p.active }
         _ => {}
     }
     false
 }
 
-pub fn paint(p: *Prompt, t: *term.Terminal) -> bool {
+fn buttons(w: *ui.Window, p: *Prompt, bar: ui.Rect, size: i64) -> bool {
+    let symbols = [icons.Up, icons.Down, icons.Close]
+    let right = bar.x + bar.width - 8
+    let y = bar.y + (bar.height - size) / 2
+    let start = right - 3 * size - 10
+    if p.actions[0].x != start || p.actions[0].y != y { p.controls = zeroed(ui.Controls) }
+    for i in 0..3 {
+        let x = start + i * size + if i == 2 { 10 } else { 0 }
+        let box = ui.rect(x, y, size, size)
+        p.actions[i] = box
+        let hover = ui.hovered(&p.controls, i)
+        let fill = if ui.pressed(&p.controls, i) { d.SELECTION } else { d.HOVER }
+        if hover && !ui.rounded(w, box, 3, fill) { return false }
+        if !icons.draw(w, symbols[i], box, if hover { d.TEXT } else { d.SECONDARY }) { return false }
+    }
+    ui.fill(w, ui.rect(right - size - 5, y + (size - 16) / 2, 1, 16), d.RULE)
+}
+
+// Overlay one edge without resizing the PTY. A match at the live bottom
+// moves the prompt to the top, preserving the whole line for copying.
+fn bar(w: *ui.Window, p: *Prompt, t: *term.Terminal) -> bool {
+    let v = &t.view
+    let area = v.area
+    let compact = area.width < 300 || area.height < 180
+    let height = if compact { 32 } else { 40 }
+    let bottom = area.y + area.height - height
+    let last = v.selected.end_y + t.grid.page.offset
+    let cover = v.selected.active && area.y + view.PAD_Y + (last + 1) * v.ch > bottom
+    let y = if cover { area.y } else { bottom }
+    let strip = ui.rect(area.x, y, area.width, height)
+    let edge = if cover { y + height - 1 } else { y }
+    if !ui.fill(w, strip, d.PANEL) || !ui.fill(w, ui.rect(area.x, edge, area.width, 1), d.RULE) { return false }
+    var left = area.x + 8
+    var right = area.x + area.width - 8
+    if !compact {
+        if !icons.draw(w, icons.Search, ui.rect(left, y, 28, height), d.QUIET) { return false }
+        left += 34
+    }
+    if area.width >= 148 {
+        if !buttons(w, p, strip, if compact { 24 } else { 28 }) { return false }
+        right = p.actions[0].x - 10
+    } else {
+        p.controls = zeroed(ui.Controls)
+        p.actions = zeroed([3]ui.Rect)
+    }
+    if p.status.len > 0 {
+        var label = zeroed(ui.Label)
+        if !ui.prepare(w, &label, p.face, 14, mem.as_c_string(p.status)) { return ui.atlas_full(w) }
+        if right - left >= label.width + 48 {
+            right -= label.width
+            let ink = if p.matched { d.SECONDARY } else { d.RED }
+            if !ui.text(w, &label, right, y + (height - label.height) / 2, ink) {
+                ui.release(&label)
+                return false
+            }
+            right -= 12
+        }
+        ui.release(&label)
+    }
+    var theme = widgets.dark()
+    theme.transparent = true
+    theme.muted = d.QUIET
+    let width = if right > left { right - left } else { 0 }
+    let box = ui.rect(left, y, width, height)
+    widgets.draw_field(w, p.field, box, p.face, if compact { 14 } else { 16 },
+        if compact { "Find" } else { "Find in output" }, v.focused, theme)
+}
+
+pub fn paint(p: *Prompt, t: *term.Terminal, entries: **u8) -> bool {
     if !p.active { return term.paint(t) }
     // The session adjusts the selection during output and drops it on
     // history eviction, resize and page changes. Never rescan per frame.
@@ -125,7 +211,14 @@ pub fn paint(p: *Prompt, t: *term.Terminal) -> bool {
         if t.view.selected.active { reveal(&t.grid, t.view.selected) }
         else { message(p, "") }
     }
-    if !view.paint_search(t.window, &t.view, &t.grid, p.field, mem.as_c_string(p.status)) { return false }
+    let w = t.window
+    if p.face == null {
+        p.face = ui.interface_font(w, entries, false)
+        if p.face == null { p.face = t.view.regular.face }
+    }
+    if !view.paint_search(w, &t.view, &t.grid, p.matched) || !ui.clip(w, t.view.area) { return false }
+    let ok = bar(w, p, t)
+    if !ui.unclip(w) || !ok { return false }
     t.dirty = false
     true
 }

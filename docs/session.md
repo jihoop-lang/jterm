@@ -3,8 +3,8 @@
 ## Install with Jihoop
 
 Use Git and [Jihoop 0.21.0](https://jihoop-lang.github.io/jihoop/#install) or later.
-Jihoop builds the entry in [project.jhp](../project.jhp) and installs Nanum Gothic
-from the locked gui revision. Installation needs no jway checkout.
+Jihoop builds the entry in [project.jhp](../project.jhp) and installs IBM Plex
+and Nanum Gothic from gui. Installation needs no jway checkout.
 
 ```sh
 jihoop install jterm
@@ -20,8 +20,8 @@ Add `$HOME/.local/bin` to PATH to run `jterm` directly with the default prefix.
 ## Build and launch a program
 
 Run `jihoop build` in the jterm checkout to build the terminal with
-[build.jhp](../build.jhp). The first build fetches canvas, compress, image, gui and tui.
-[jihoop.lock](../jihoop.lock) records the exact commits for offline builds.
+[build.jhp](../build.jhp). The first build fetches canvas, compress, image, gui
+and tui at the revisions in [jihoop.lock](../jihoop.lock).
 `out/assets` points to the fonts in the selected gui checkout.
 
 ```sh
@@ -68,8 +68,9 @@ Mesa lavapipe works for software rendering. Set `JIHOOP_GUI_SHM=1`
 to force Wayland shared memory.
 
 The default font size is 17 logical pixels, adjustable from 9 to 48.
-jterm looks for Hack, Adwaita Mono or Liberation Mono and uses gui's
-Nanum Gothic fonts for Korean and fallback. Set `JTERM_FONT` to the path
-of a TrueType file to select another primary face. If you move the binary,
+IBM Plex Mono provides regular, bold, italic and bold italic faces.
+Find uses IBM Plex Sans. Both fall back to Nanum Gothic. Set `JTERM_FONT`
+to a TrueType file to use one custom face for all four terminal styles.
+If you move the binary,
 set `JIHOOP_GUI_ASSETS` to the absolute path of the assets. From the
 jterm checkout, use `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`.

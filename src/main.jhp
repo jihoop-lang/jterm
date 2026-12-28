@@ -15,10 +15,27 @@ const COLS = 96
 const ROWS = 28
 
 fn usage() -> *u8 {
-    "Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]\n       jterm --imgcat FILE\n       jterm --help | --version\n\nRun $SHELL (default /bin/sh) in a Wayland terminal.\nUse -e or -- to run a program with its arguments.\nUse --imgcat inside jterm to print an inline image (PNG, JPEG, GIF, BMP, QOI, lossless WebP).\n\nUse your desktop input method to switch languages.\nShift+PageUp/PageDown   Scroll through output\nCtrl+Shift+F            Find text. Enter older, Shift+Enter newer, Esc close\nCtrl+Shift+C/V          Copy selection or paste\nCtrl+Plus/Minus/0       Enlarge, shrink or reset the font\n"
+    `Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]
+       jterm --imgcat FILE
+       jterm --help | --version
+
+Run $SHELL (default /bin/sh) in a Wayland terminal.
+Use -e or -- to run a program with its arguments.
+Use --imgcat inside jterm to print PNG, JPEG, GIF, BMP, QOI or lossless WebP.
+Use your desktop input method to switch languages.
+
+Shift+PageUp/PageDown   Scroll through output
+Ctrl+Shift+F            Find text in the current screen and scrollback
+Enter or Up             Find an older match
+Shift+Enter or Down     Find a newer match
+Escape                  Close Find and keep the match selected
+Ctrl+Shift+C/V          Copy selection or paste
+Double or triple click  Select a word or logical line
+Ctrl+Plus/Minus/0       Enlarge, shrink or reset the font
+`
 }
 
-fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena) -> bool {
+fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena, entries: **u8) -> bool {
     let prompt = find.create(a)
     view.track(&app.view, a)
     var next_frame = 0
@@ -26,7 +43,7 @@ fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena) -> bool {
     while !app.ended {
         let now = os_millis()
         if app.dirty && now >= next_frame {
-            if !ui.clear(w, 0) || !find.paint(prompt, app) || !ui.present(w) { return false }
+            if !ui.clear(w, 0) || !find.paint(prompt, app, entries) || !ui.present(w) { return false }
             next_frame = now + 8
         }
         let wait = term.watch(app, &watches[0], if app.dirty { next_frame - now } else { -1 })
@@ -95,7 +112,7 @@ fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64) -> i64 {
             put(2, args[0])
             put(2, if rc == 127 { ": command not found\n" } else { ": cannot execute\n" })
         } else {
-            if !run(w, app, a) { rc = error("display or terminal I/O failed") }
+            if !run(w, app, a, entries) { rc = error("display or terminal I/O failed") }
             let status = term.close(app)
             if rc == 0 { rc = status }
         }
@@ -115,7 +132,7 @@ fn main(argc: i64, argv: **u8) -> i64 {
     while i < argc {
         let arg = argv[i]
         if equal(arg, "--help") || equal(arg, "-h") { put(1, usage()); return 0 }
-        if equal(arg, "--version") { println("jterm 0.6.0"); return 0 }
+        if equal(arg, "--version") { println("jterm 0.7.0"); return 0 }
         if (equal(arg, "-e") || equal(arg, "--")) && i + 1 < argc {
             args = argv + i + 1
             break

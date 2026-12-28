@@ -1,7 +1,7 @@
 // Search logical lines directly in the terminal ring. Each pattern element
 // matches one complete cell, independent of color or its displayed width.
 import "grid.jhp" as grid
-import "view.jhp" { Selection }
+import "selection.jhp" { Selection }
 import std.bytes { equal_bytes }
 import tui
 

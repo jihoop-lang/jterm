@@ -1,4 +1,4 @@
-# jterm 0.6.0
+# jterm 0.7.0
 
 [사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트](tests/main.jhp) · [CI](ci.jhp)
 
@@ -7,10 +7,10 @@ Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 단독으로 �
 Wayland 창과 Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
 칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
 
-**0.6.0**에서 독립 창은 셀 내용과 선택 영역, 커서의 이전 위치와 현재
-위치를 추적해 필요한 부분만 갱신합니다. 검색, 한글 조합, 이전 출력이나
-이미지 표시에는 전체 프레임을 다시 그립니다. **Ctrl+Shift+F**로
-[검색창](#이전-출력에서-찾기)을 열면 gui 입력란에서 검색어를 편집합니다.
+**0.7.0**에서는 두 번 클릭해 단어를, 세 번 클릭해 자동으로 줄바꿈된 한 줄
+전체를 선택할 수 있습니다. 오른쪽 스크롤바를 끌어 이전 출력을 확인하세요.
+**Ctrl+Shift+F**로 [검색창](#이전-출력에서-찾기)을 열고 화살표 버튼이나
+방향키로 검색 결과를 오갈 수 있습니다.
 
 **터미널 안에서 이미지 보기** · 셸에서 `jterm --imgcat FILE`을 실행하면
 [그림을 보거나 GIF를 재생](#터미널에서-이미지-보기)할 수 있습니다.
@@ -20,13 +20,13 @@ Jem의 터미널 패널에서도 같은 기능을 쓸 수 있습니다.
 세션마다 별도의 PTY와 출력 기록을 유지합니다. 프로그램이 끝난 뒤에도 앱에서
 마지막 출력과 종료 코드를 보여 줄 수 있습니다.
 
-![jterm 0.4.0에서 jsh를 열고 마지막 한글 음절을 조합하는 화면](examples/jterm.png)
+![jsh에서 jterm의 단축키를 확인한 화면](examples/jterm.png)
 
 ## Jihoop으로 설치하기
 
 Git과 [Jihoop 0.21.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](project.jhp)에 지정한 실행 파일을 빌드하고
-고정된 gui 버전의 나눔고딕 글꼴을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
+gui에 들어 있는 IBM Plex와 나눔고딕을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
 ```sh
 jihoop install jterm
@@ -41,8 +41,8 @@ jihoop tool run jterm
 ## 소스에서 빌드하기
 
 jterm 저장소에서 `jihoop build`를 실행하면 [build.jhp](build.jhp)가
-터미널을 빌드합니다. 처음 빌드할 때 canvas, compress, image, gui, tui를 가져옵니다.
-[jihoop.lock](jihoop.lock)은 오프라인 빌드에도 같은 소스를 쓰도록 각 커밋을 기록합니다.
+터미널을 빌드합니다. 처음 빌드할 때 [jihoop.lock](jihoop.lock)에 기록한
+커밋으로 canvas, compress, image, gui, tui를 가져옵니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
 ```sh
@@ -85,9 +85,10 @@ PTY를 열 때 `/dev/ptmx`와 Linux의 `TIOCGPTPEER` ioctl을 사용합니다. �
 `JIHOOP_GUI_SHM=1`을 주면 Wayland에서 공유 메모리를 씁니다.
 
 기본 글자 크기는 논리 픽셀 기준 17이고 9부터 48까지 조절할 수 있습니다.
-Hack, Adwaita Mono, Liberation Mono 순으로 글꼴을 찾고 한글이나 빠진 글자는
-gui에 포함된 나눔고딕으로 표시합니다. `JTERM_FONT`에 TrueType 파일 경로를
-지정하면 기본 글꼴을 바꿀 수 있습니다. 실행 파일을 다른 곳으로 옮겼다면
+터미널에는 IBM Plex Mono의 기본체, 굵은체, 기울임체, 굵은 기울임체를 쓰고
+검색창에는 IBM Plex Sans를 씁니다. 각 글꼴에 없는 글자는 나눔고딕으로 표시합니다.
+`JTERM_FONT`에 TrueType 파일 경로를 지정하면 터미널의 네 가지 서식에 모두
+같은 글꼴을 씁니다. 실행 파일을 다른 곳으로 옮겼다면
 `JIHOOP_GUI_ASSETS`에 글꼴 디렉터리의 절대 경로를 지정하세요.
 jterm 저장소 안에서는 `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`로 설정합니다.
 
@@ -105,10 +106,11 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 | 동작 | 조작 |
 | --- | --- |
 | 텍스트 선택 | 왼쪽 버튼으로 드래그. 프로그램이 마우스를 쓰면 Shift를 누른 채 드래그 |
+| 단어나 한 줄 선택 | 두 번 또는 세 번 클릭. 그대로 드래그하면 같은 단위로 선택 범위 확장 |
 | 선택 영역 복사 | Ctrl+Shift+C |
 | 붙여넣기 | Ctrl+Shift+V 또는 Shift+Insert |
-| 이전 출력 보기 | 마우스 휠 또는 Shift+PageUp, Shift+PageDown |
-| 독립 실행 창에서 문자열 찾기 | Ctrl+Shift+F를 누른 뒤 Enter로 이전 항목, Shift+Enter로 다음 항목 찾기 |
+| 이전 출력 보기 | 마우스 휠이나 Shift+PageUp, Shift+PageDown. 오른쪽 여백에 마우스를 올리면 스크롤 막대를 끌 수 있습니다. |
+| 독립 실행 창에서 문자열 찾기 | Ctrl+Shift+F를 누른 뒤 ↑로 이전 항목, ↓로 다음 항목 찾기 |
 | 글자 확대, 축소, 초기화 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 |
 | 실행 중인 명령 중단 | Ctrl+C |
 | 제목 표시줄이 없는 Wayland 창 이동 | 위쪽 여백 드래그 |
@@ -121,9 +123,11 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 
 **Ctrl+Shift+F**를 누르고 `한글`을 입력한 다음 **Enter**를 누르면 가장 최근에
 출력된 항목이 선택됩니다. **Enter**를 다시 누르면 더 오래된 항목으로,
-**Shift+Enter**를 누르면 더 최근 항목으로 이동합니다. 양쪽 끝에서 반대편으로
-순환합니다. 검색 결과의 번호는 오래된 순서대로 매깁니다. **Ctrl+Shift+C**로
-선택 영역을 복사하세요. **Escape**를 누르면 선택 영역은 두고 검색창만 닫습니다.
+**Shift+Enter**를 누르면 더 최근 항목으로 이동합니다. **↑**와 **↓** 키나
+검색창의 화살표 버튼도 같은 역할을 합니다. 양쪽 끝에서는 반대편으로 순환합니다.
+검색 결과의 번호는 오래된 순서대로 매깁니다. 검색창이 결과를 가리면 위로 옮겨집니다.
+**Ctrl+Shift+C**로 선택 영역을 복사하세요. **Escape**나 닫기 버튼을 누르면
+선택 영역은 두고 검색창만 닫습니다.
 
 검색어는 UTF-8 기준 512바이트까지 한 줄로 입력하거나 붙여넣을 수 있습니다.
 **Ctrl+U**는 검색어를 지웁니다. 검색창에 입력한 내용은 실행 중인 프로그램에
@@ -135,11 +139,11 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 검색어 안에서 마우스나 **←**, **→**로 이동하세요. **Shift**를 누른 채로
 움직여 선택하거나 **Ctrl+A**로 전체를 선택한 뒤 입력하거나 붙여넣어
 바꿉니다. Backspace는 화면에 보이는 글자 하나를 지웁니다.
-[gui 입력란](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)이
+[gui 입력란](https://github.com/jihoop-lang/gui/tree/v1.1.0/widgets)이
 조합 중인 한글과 붙여넣기 요청을 관리합니다. 검색창을 닫으면 취소한
 조합과 클립보드 응답이 늦게 와도 버립니다.
 
-![이전 출력에서 한글을 검색한 jterm](examples/find.png)
+![grep 출력에서 Prompt를 찾는 화면](examples/find.png)
 
 ## 터미널 동작
 
@@ -149,7 +153,11 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 `tui` 갤러리를 실행해 볼 수 있습니다. 창 크기가 바뀌면 기본 화면의 줄을 다시
 배치하고 새 행과 열 수를 PTY를 통해 프로그램에 알립니다.
 
-![74열 20행으로 표시한 tui 팔레트](examples/gallery.png)
+테두리 문자, 블록, 점자 패턴은 글자 칸에 맞춰 그립니다. 글자 크기를 바꿔도
+이웃한 칸의 선이 이어집니다. 터미널 팔레트는 처음 16개 ANSI 색에 적용하며
+나머지 색상 번호와 직접 지정한 RGB 값은 그대로 표시합니다.
+
+![bat의 ANSI 구문 색상과 이어진 표 테두리](examples/gallery.png)
 
 기본 크기는 96열 28행이고 최대 512열 256행까지 표시합니다. 기본 화면과
 이전 출력을 합쳐 1,024행을 보관합니다. 한 칸에는 글자 하나를 이루는 UTF-8
@@ -201,7 +209,7 @@ PNG, JPEG, GIF, BMP, QOI, 정지 무손실 WebP를 표시합니다. 이미지는
 ## 다른 창에 터미널 넣기
 
 gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오세요.
-창과 이벤트 타입을 공유하려면 앱의 gui 버전을 jterm이 쓰는 버전(현재 `v1.0.0`)과
+창과 이벤트 타입을 공유하려면 앱의 gui 버전을 jterm이 쓰는 버전과
 맞추세요. 내장 터미널을 쓰면 창과 프레임, 배치, 포커스와 변경 영역을 모두
 호스트 앱이 관리합니다. 각 세션에 0으로 초기화한 `jterm.Terminal`과 별도의 아레나를
 할당하세요. PTY, 이전 출력, 선택 영역과 대기 중인 입력은 세션마다 독립적입니다.
@@ -212,7 +220,13 @@ gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오�
    호출합니다. gui 사각형, 공유할 `CellFont` 또는 픽셀 크기만 지정한 글꼴,
    null로 끝나는 인자 배열을 전달합니다. 0을 반환하면 실행된 것입니다.
    `jterm.shell(entries)`로 기본 셸을 선택할 수 있습니다.
+   네 가지 글꼴을 모두 공유하려면 `jterm.font_family(window, entries, pixels, null)`을
+   한 번 호출하고 반환값을 `jterm.open_with_fonts`의 다섯 번째 인자로 넘깁니다.
+   `null` 대신 다른 글꼴 경로를 지정할 수도 있습니다. 불러오지 못하면
+   `family.regular.face`가 `null`입니다.
 2. `jterm.event(t, event)`에 입력과 포커스 이벤트를 창 좌표 그대로 전달합니다.
+   포인터가 터미널 밖으로 나가면 `gui.Leave`를 보내고, 드래그 중에는
+   버튼을 놓을 때까지 이벤트를 계속 전달합니다.
    영역이 바뀌면 `jterm.resize(t, area)`를 호출합니다. 열과 행 수는
    `t.grid.cols`와 `t.grid.rows`에서 읽습니다.
 3. 실행 중인 세션마다 `PollFd` 두 개를 확보합니다. `jterm.watch(t, fds, timeout)`이
@@ -281,6 +295,8 @@ jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 jihoop -C jway/examples/vulkan fetch --locked
 jihoop -C jterm test render/damage wayland/damage wayland/vulkan_damage
 jihoop -C jterm test wayland/input wayland/composition wayland/search wayland/resize
+jihoop -C jterm test render/family render/graphics render/cursor keys/selection wayland/selection
+jihoop -C jterm test keys/scrollbar wayland/scrollbar wayland/search_buttons
 jihoop -C jterm test wayland/window
 ```
 

@@ -1,6 +1,10 @@
 import "../../jway/automation.jhp" as way
 import "../testing/fixture.jhp" { exists, headless }
 import "../testing/terminal.jhp" as term
+import gui as ui
+import gui.design as design
+import gui.testing.pixels as px
+import std.string { to_c }
 import std.task { Context, capture, getenv, jihoop, output, read, set_env, write }
 import std.testing { expect, expect_equal }
 import std.text { contains, lines }
@@ -16,11 +20,15 @@ pub fn test_images(ctx: *Context) {
     set_env(ctx, "JIHOOP_GUI_SHM", "1")
     let d = way.session(ctx, 988, 668)
     let command: str = `printf "\033[?25l"; "$JTERM_BIN" --imgcat "$1" && read answer && test "$answer" = ok || exit 1`
-    let gallery = format(ctx.mem, f"{ctx.root}/examples/gallery.png")
-    let w = term.open(d, ["sh", "-c", command, "images", gallery])
-    // The gallery crosses several 16 KiB drain cycles.
-    let i = ((12 + 109) * 988 + 14 + 125) * 4
-    way.wait_pixels(w, fn img => img[i..i + 4] == "\xcb\xda\x8e\xff")
+    // This image crosses several 16 KiB drain cycles. Its known pixel
+    // values stay independent of the screenshots used in the manual.
+    let path = format(ctx.mem, f"{ctx.tmp}/preview.bmp")
+    var swatch = zeroed(ui.Window)
+    expect(ui.offscreen(&swatch, 160, 120) && ui.clear(&swatch, 0x8edacb))
+    expect(ui.present(&swatch) && ui.capture(&swatch, to_c(ctx.mem, path)))
+    ui.close(&swatch)
+    let w = term.open(d, ["sh", "-c", command, "images", path])
+    way.wait_pixels(w, fn img => px.at(img, 988, 14 + 125, 12 + 109) == 0x8edacb)
     way.screenshot(d, "images.bmp")
     term.line(w, "ok")
     expect_equal(way.wait(w.app), 0)
@@ -28,11 +36,10 @@ pub fn test_images(ctx: *Context) {
     let gif: str = "R0lGODlhAgACAIEAAAD/AB48Wv8AAAAA/yH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAAAgACAAAIBwAFABgQICAAIfkEAQMAAQAsAAAAAAIAAgCB////AAAAAAAAAAAACAYAAQgEEBAAOw=="
     let show: str = `printf "\033]1337;File=inline=1;width=8:%s\007" "$1"; read a; printf "\033[2J\033[H"; read b; test "$b" = ok`
     let live = term.open(d, ["sh", "-c", show, "gif", gif])
-    let start = (12 * 988 + 14) * 4
-    way.wait_pixels(live, fn img => img[start..start + 4] == "\x00\x00\xff\xff")
-    way.wait_pixels(live, fn img => img[start..start + 4] == "\xff\xff\xff\xff")
+    way.wait_pixels(live, fn img => px.at(img, 988, 14, 12) == 0xff0000)
+    way.wait_pixels(live, fn img => px.at(img, 988, 14, 12) == 0xffffff)
     way.key(live, "Return")
-    way.wait_pixels(live, fn img => img[start..start + 4] == "\xc7\xe3\x8c\xff")
+    way.wait_pixels(live, fn img => px.at(img, 988, 14, 12) == design.ACCENT)
     term.line(live, "ok")
     expect_equal(way.wait(live.app), 0)
     way.close(d)

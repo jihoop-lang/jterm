@@ -1,4 +1,4 @@
-# jterm 0.6.0
+# jterm 0.7.0
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [Korean](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
@@ -7,10 +7,10 @@ one shell or program on its own pseudo-terminal (PTY). The `gui` library
 handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
 
-**In 0.6.0** the standalone window tracks changes to cell contents,
-selection and both cursor positions. It repaints the whole frame when
-needed for search, composition, scrollback or inline images. Use
-**Ctrl+Shift+F** to [edit a query](#find-earlier-output) in a gui text field.
+**In 0.7.0** double-click a word or triple-click a wrapped line to select
+it. Drag the scrollbar at the right edge to revisit earlier output.
+Press **Ctrl+Shift+F** to [find text](#find-earlier-output) and use the
+arrow buttons or keys to move between matches.
 
 **Inline images** · Run `jterm --imgcat FILE` inside the terminal to
 [preview a picture or play a GIF](#inline-images). The same renderer
@@ -20,13 +20,13 @@ works in Jem's terminal panel.
 has a separate PTY and scrollback. After a program exits, the host can keep
 its output visible and show its exit status.
 
-![jsh in jterm 0.4.0 with the last Korean syllable under composition](examples/jterm.png)
+![jsh showing jterm's shortcuts](examples/jterm.png)
 
 ## Install with Jihoop
 
 Use Git and [Jihoop 0.21.0](https://jihoop-lang.github.io/jihoop/#install) or later.
-Jihoop builds the entry in [project.jhp](project.jhp) and installs Nanum Gothic
-from the locked gui revision. Installation needs no jway checkout.
+Jihoop builds the entry in [project.jhp](project.jhp) and installs IBM Plex
+and Nanum Gothic from gui. Installation needs no jway checkout.
 
 ```sh
 jihoop install jterm
@@ -42,8 +42,8 @@ Add `$HOME/.local/bin` to PATH to run `jterm` directly with the default prefix.
 ## Build from source
 
 Run `jihoop build` in the jterm checkout to build the terminal with
-[build.jhp](build.jhp). The first build fetches canvas, compress, image, gui and tui.
-[jihoop.lock](jihoop.lock) records the exact commits for offline builds.
+[build.jhp](build.jhp). The first build fetches canvas, compress, image, gui
+and tui at the revisions in [jihoop.lock](jihoop.lock).
 `out/assets` points to the fonts in the selected gui checkout.
 
 ```sh
@@ -86,9 +86,10 @@ Mesa lavapipe works for software rendering. Set `JIHOOP_GUI_SHM=1`
 to force Wayland shared memory.
 
 The default font size is 17 logical pixels, adjustable from 9 to 48.
-jterm looks for Hack, Adwaita Mono or Liberation Mono and uses gui's
-Nanum Gothic fonts for Korean and fallback. Set `JTERM_FONT` to the path
-of a TrueType file to select another primary face. If you move the binary,
+IBM Plex Mono provides regular, bold, italic and bold italic faces.
+Find uses IBM Plex Sans. Both fall back to Nanum Gothic. Set `JTERM_FONT`
+to a TrueType file to use one custom face for all four terminal styles.
+If you move the binary,
 set `JIHOOP_GUI_ASSETS` to the absolute path of the assets. From the
 jterm checkout, use `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`.
 
@@ -107,9 +108,10 @@ layout-aware keys still work.
 | Action | Shortcut |
 | --- | --- |
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
+| Select a word or logical line | Double-click or triple-click. Drag to extend by the same unit. |
 | Copy the selection or paste text | Ctrl+Shift+C or Ctrl+Shift+V. Shift+Insert also pastes. |
-| Read earlier output | Mouse wheel or Shift+PageUp and Shift+PageDown |
-| Find text in the standalone window | Ctrl+Shift+F, then Enter for older matches or Shift+Enter for newer ones |
+| Read earlier output | Use the wheel, Shift+PageUp or Shift+PageDown. Move over the right margin to drag the scrollbar. |
+| Find text in the standalone window | Ctrl+Shift+F, then Up for older matches or Down for newer ones |
 | Enlarge, shrink or reset the font | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
@@ -122,10 +124,11 @@ the application. Pasting line breaks into a shell can run commands.
 
 Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`
 and press **Enter**. jterm selects the newest match. Press **Enter** again
-to look further back or **Shift+Enter** to move forward. Both directions
-wrap. The counter numbers matches from the oldest to the newest.
-**Ctrl+Shift+C** copies the selection. **Escape** closes Find and leaves
-the match selected.
+to look further back or **Shift+Enter** to move forward. The arrow buttons
+and the **Up** and **Down** keys do the same. Both directions wrap. The
+counter numbers matches from the oldest to the newest. The bar moves to
+the top if it would cover the match. **Ctrl+Shift+C** copies the selection.
+**Escape** or the close button leaves the match selected.
 
 Type or paste a single line of up to 512 UTF-8 bytes. **Ctrl+U** clears the
 query. The program keeps running while the prompt takes input locally. Each
@@ -137,11 +140,11 @@ matches. Embedded terminals keep their host's key bindings.
 Use the mouse or **Left** and **Right** to move through the query.
 Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible
-character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)
+character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.1.0/widgets)
 keeps the pending composition and clipboard request with the query.
 Closing Find discards late replies.
 
-![Finding Korean text in prior output](examples/find.png)
+![Finding Prompt in the output of grep](examples/find.png)
 
 ## Terminal behavior
 
@@ -152,7 +155,11 @@ and focus events. Try `vim`, `tmux` or the workspace's `tui` gallery.
 The primary screen rewraps on resize. The application receives the new
 PTY dimensions.
 
-![The interactive tui palette at 74 columns and 20 rows](examples/gallery.png)
+Box drawings, blocks and Braille use cell geometry so adjacent lines meet
+at each zoom level. The terminal palette affects the first 16 ANSI colors.
+The remaining indexed colors and explicit RGB sequences keep their values.
+
+![ANSI syntax colors and a continuous box border in bat](examples/gallery.png)
 
 The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.
 The main screen and its history share 1,024 rows. A cell holds up to
@@ -206,7 +213,7 @@ while visible. The PTY reports grid pixels and answers CSI `14t` and `16t`.
 ## Embed a terminal
 
 In your gui application, run `jihoop add jterm` and use `import jterm`.
-Match the application's gui revision to jterm's (`v1.0.0` here) so both
+Match the application's gui revision to jterm's so both
 use the same window and event types. The host owns the window, frame,
 layout, focus and damage. Embedded terminals leave partial updates to
 their host. Give each session a zeroed `jterm.Terminal` and its own
@@ -218,8 +225,14 @@ show the calls in context.
    window thread. Pass a gui rectangle, a shared `CellFont` or just its
    pixel size, and a null-terminated argument vector. A return value of
    zero means the program started. `jterm.shell(entries)` selects the default.
+   To share all four styles, call `jterm.font_family(window, entries, pixels, null)`
+   once and pass the result as the fifth argument of `jterm.open_with_fonts`.
+   Supply a custom font path instead of `null` to override the family. Check
+   `family.regular.face` for a failed load before opening the session.
 2. Forward input and focus with `jterm.event(t, event)` in window
-   coordinates. Call `jterm.resize(t, area)` when the rectangle changes.
+   coordinates. Send `gui.Leave` when the pointer leaves the terminal
+   pane and keep forwarding drag events through release.
+   Call `jterm.resize(t, area)` when the rectangle changes.
    The grid dimensions are `t.grid.cols` and `t.grid.rows`.
 3. Reserve two `PollFd` entries per live session. Use the timeout returned
    by `jterm.watch(t, fds, timeout)` with `gui.poll_with_fds`. Call
@@ -287,6 +300,8 @@ the client buffer repair and the automation readback.
 jihoop -C jway/examples/vulkan fetch --locked
 jihoop -C jterm test render/damage wayland/damage wayland/vulkan_damage
 jihoop -C jterm test wayland/input wayland/composition wayland/search wayland/resize
+jihoop -C jterm test render/family render/graphics render/cursor keys/selection wayland/selection
+jihoop -C jterm test keys/scrollbar wayland/scrollbar wayland/search_buttons
 jihoop -C jterm test wayland/window
 ```
 

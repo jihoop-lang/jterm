@@ -13,19 +13,19 @@ Run a shell, search scrollback and view images in a Wayland terminal.
 
 ## Examples
 
-See how a shell, a full-screen program and an image share the same grid.
+See how commands, tables and images share the same grid.
 
 ### Text composition
 
-![Fcitx 5 preedit in a jsh session](@/jterm.png)
+![jsh listing shortcuts with the next command under composition](@/jterm.png)
 
 The program receives the text when you commit it. [Keys and selection →](input.md)
 
-### True color
+### ANSI colors and borders
 
-![The tui palette at 74 columns](@/gallery.png)
+![Syntax colors and a continuous box border in bat](@/gallery.png)
 
-The tui gallery draws its palette on the alternate screen. [Session settings →](session.md)
+With bat installed, run `bat --theme=ansi folio.toml` in the checkout. [Session settings →](session.md)
 
 ### Print a picture
 

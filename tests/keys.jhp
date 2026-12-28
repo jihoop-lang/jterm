@@ -5,6 +5,7 @@ import "../src/view.jhp" as view
 import "../src/grid.jhp" as grid
 import std.arena as mem
 import std.bytes { equal, length }
+import std.testing { expect, expect_equal }
 
 fn roundtrip(buf: *mem.Buffer, code: i64, mods: i64, application: bool, expected: i64, flags: i64) -> bool {
     buf.len = 0
@@ -91,6 +92,97 @@ pub fn test_clipboard() -> i64 {
     v.selected = view.Selection { active: true, dragging: false, start_x: 3, start_y: 1, end_x: 3, end_y: 1 }
     if !view.copy_selection(&v, &g, b) || !equal(mem.as_c_string(b), "❤️") { return 8 }
     0
+}
+
+fn selection(v: *view.View, g: *grid.Grid, b: *mem.Buffer, expected: *u8) {
+    b.len = 0
+    expect(view.copy_selection(v, g, b))
+    expect(equal(mem.as_c_string(b), expected))
+}
+
+// Extend word and line selections across soft wraps, wide cells and scrollback.
+pub fn test_selection() {
+    let a = mem.arena()
+    let b = mem.buffer(a)
+    var g = zeroed(grid.Grid)
+    var v = zeroed(view.View)
+    grid.init(&g, a, 8, 3)
+    let text = "go /tmp한.x ok\r\nnext"
+    grid.feed(&g, text, length(text))
+    // Click the trailing half after a soft wrap with one padding cell.
+    v.mouse_x = 1
+    v.mouse_y = 1
+    view.start_selection(&v, &g, 100)
+    expect(!v.selected.active)
+    view.start_selection(&v, &g, 300)
+    selection(&v, &g, b, "/tmp한.x")
+    v.mouse_x = 6
+    view.drag(&v, &g)
+    selection(&v, &g, b, "/tmp한.x ok")
+    v.mouse_x = 0
+    v.mouse_y = 0
+    view.drag(&v, &g)
+    selection(&v, &g, b, "go /tmp한.x")
+    // A drag and a pause both end a series of clicks.
+    view.start_selection(&v, &g, 400)
+    view.start_selection(&v, &g, 801)
+    expect(!v.selected.active)
+    view.start_selection(&v, &g, 900)
+    selection(&v, &g, b, "go")
+    view.start_selection(&v, &g, 1000)
+    selection(&v, &g, b, "go /tmp한.x ok")
+    grid.feed(&g, "\r\nlast", 6)
+    view.shift_selection(&v, &g, 1)
+    expect_equal(v.selected.start_y, -1)
+    v.mouse_y = 1
+    view.drag(&v, &g)
+    selection(&v, &g, b, "go /tmp한.x ok\nnext")
+    view.stop_drag(&v)
+    view.start_selection(&v, &g, 1100)
+    expect(!v.selected.active)
+    view.stop_drag(&v)
+    view.start_selection(&v, &g, 1200)
+    expect(!v.selected.active)
+    mem.release(a)
+}
+
+// Respect the host origin, preserve a precise row on click and leave tracked mouse input alone.
+pub fn test_scrollbar() {
+    let a = mem.arena()
+    var g = zeroed(grid.Grid)
+    var v = zeroed(view.View)
+    grid.init(&g, a, 20, 4)
+    view.set_size(&v, 17)
+    v.area = ui.rect(40, 30, 228, 116)
+    for i in 0..503 { grid.feed(&g, "\r\n", 2) }
+    expect_equal(g.page.history, 500)
+    g.page.offset = 211
+    var dirty = false
+    // 92 pixels of track and a 12-pixel thumb, relative to the host.
+    let top = 42 + (80 * (500 - 211) + 250) / 500
+    expect(!view.scroll_pointer(&v, &g, ui.Click(262, 48), false, &dirty))
+    expect(!view.scroll_pointer(&v, &g, ui.Click(222, 48), true, &dirty))
+    expect(!dirty)
+    expect(view.scroll_pointer(&v, &g, ui.Click(262, top + 2), true, &dirty))
+    expect(view.scroll_pointer(&v, &g, ui.Release(262, top + 2), true, &dirty))
+    expect_equal(g.page.offset, 211)
+    expect(view.scroll_pointer(&v, &g, ui.Click(262, 48), true, &dirty))
+    expect_equal(g.page.offset, 500)
+    expect(view.scroll_pointer(&v, &g, ui.Motion(42, 128), true, &dirty))
+    expect_equal(g.page.offset, 0)
+    view.stop_drag(&v)
+    expect(!view.scroll_pointer(&v, &g, ui.Release(262, 48), true, &dirty))
+    expect_equal(g.page.offset, 0)
+    expect(dirty && !v.selected.active)
+    // An embedded host may shrink below one row. The logical grid
+    // retains one row, but the clipped track cannot accept outside clicks.
+    view.stop_drag(&v)
+    grid.resize(&g, 20, 1)
+    v.area.height = 20
+    dirty = false
+    expect(!view.scroll_pointer(&v, &g, ui.Click(262, 51), true, &dirty))
+    expect(!dirty && g.page.offset == 0)
+    mem.release(a)
 }
 
 // Report one-based SGR positions and enforce the legacy mouse coordinate limit.

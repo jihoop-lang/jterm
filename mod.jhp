@@ -5,6 +5,7 @@ import "src/grid.jhp" as grid
 import "src/pty.jhp" as pty
 import "src/keys.jhp" as keys
 import "src/view.jhp" as view
+pub import "src/view.jhp" { Fonts, font_family }
 import std.arena as mem
 import std.bytes { copy_bytes }
 import std.env
@@ -35,7 +36,7 @@ pub fn resize(app: *Terminal, area: ui.Rect) -> bool {
     if cols == g.cols && rows == g.rows && g.cw == v.cw && g.ch == v.ch { return true }
     g.cw = v.cw
     g.ch = v.ch
-    v.selected = zeroed(view.Selection)
+    view.clear_selection(v)
     grid.resize(g, cols, rows)
     app.ended || pty.resize_pixels(app.session.fd, g.cols, g.rows, g.cols*g.cw, g.rows*g.ch)
 }
@@ -85,8 +86,7 @@ fn key(app: *Terminal, code: i64, mods: i64) -> bool {
     }
     if app.ended { return true }
     scroll(app, -g.page.offset)
-    if v.selected.active { app.dirty = true }
-    v.selected = zeroed(view.Selection)
+    if view.clear_selection(v) { app.dirty = true }
     keys.stroke(app.queue, code, mods, g.app_keys)
     true
 }
@@ -115,12 +115,13 @@ fn wheel(app: *Terminal, dy: i64) {
 fn handle(app: *Terminal, e: ui.Event) -> bool {
     let v = &app.view
     let g = &app.grid
+    if view.scroll_pointer(v, g, e, app.pressed == 0 && !reporting(app), &app.dirty) { return true }
     match e {
         ui.Stroke(code, mods) => { return key(app, code, mods) }
         ui.Commit(data, bytes) => {
             if app.ended { return true }
             scroll(app, -g.page.offset)
-            v.selected = zeroed(view.Selection)
+            view.clear_selection(v)
             view.preedit(v, null, 0, 0, 0)
             keys.commit(app.queue, data, bytes)
             app.dirty = true
@@ -134,7 +135,7 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
         ui.Clipboard(data, bytes) => {
             if !app.ended && bytes > 0 && app.queue.len + bytes + 12 <= LIMIT {
                 scroll(app, -g.page.offset)
-                v.selected = zeroed(view.Selection)
+                view.clear_selection(v)
                 app.dirty = true
                 keys.paste(app.queue, data, bytes, g.bracketed)
             }
@@ -142,7 +143,7 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
         ui.Focus(focused) => {
             if !focused {
                 app.pressed = 0
-                v.selected.dragging = false
+                view.stop_drag(v)
                 view.preedit(v, null, 0, 0, 0)
             }
             if g.focus && v.focused != focused { mem.append_string(app.queue, if focused { "\x1b[I" } else { "\x1b[O" }) }
@@ -153,7 +154,7 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
         ui.Click(x, y) => {
             view.position(v, g, x, y)
             if reporting(app) { app.pressed = 1; mouse(app, 0, false) }
-            else { view.start_selection(v, g); app.dirty = true }
+            else { view.start_selection(v, g, os_millis()); app.dirty = true }
         }
         ui.MouseButton(button, down, x, y) => {
             view.position(v, g, x, y)
@@ -169,7 +170,8 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
             let old_x = v.mouse_x
             let old_y = v.mouse_y
             view.position(v, g, x, y)
-            if reporting(app) && !v.selected.dragging && (old_x != v.mouse_x || old_y != v.mouse_y) &&
+            if old_x == v.mouse_x && old_y == v.mouse_y { return true }
+            if reporting(app) && !v.selected.dragging &&
                (g.mouse == 1003 || (g.mouse == 1002 && app.pressed != 0)) {
                 mouse(app, if app.pressed != 0 { 31 + app.pressed } else { 35 }, false)
             } else if v.selected.dragging { view.drag(v, g); app.dirty = true }
@@ -211,13 +213,8 @@ fn drain(app: *Terminal) -> i64 {
         if app.queue.len + g.reply.len <= LIMIT { mem.append(app.queue, g.reply.data, g.reply.len) }
         g.reply.len = 0
     }
-    let s = &app.view.selected
-    if alt != g.alternate { *s = zeroed(view.Selection) }
-    else if s.active || s.dragging {
-        s.start_y -= g.page.scrolls - before
-        s.end_y -= g.page.scrolls - before
-        if s.start_y < -g.page.history || s.end_y < -g.page.history { *s = zeroed(view.Selection) }
-    }
+    if alt != g.alternate { view.clear_selection(&app.view); }
+    else { view.shift_selection(&app.view, g, g.page.scrolls - before) }
     if total == 16384 { 2 } else { status }
 }
 
@@ -247,20 +244,22 @@ fn flush(app: *Terminal) -> bool {
 // with just a pixel size asks jterm to load its standalone font family.
 pub fn open(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
             font: ui.CellFont, args: **u8, entries: **u8) -> i64 {
+    var family = zeroed(Fonts)
+    family.regular = font
+    open_with_fonts(app, w, a, area, family, args, entries)
+}
+
+// Host-owned faces live as long as the window. Missing variants inherit
+// the regular face, with bold italic falling back to bold.
+pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
+                       family: Fonts, args: **u8, entries: **u8) -> i64 {
+    let font = family.regular
     if app.window != null || w == null || a == null || args == null || args[0] == null ||
        entries == null || font.pixels < 9 || font.pixels > 48 { return 1 }
     let v = &app.view
     if font.face == null {
         if !view.fonts(w, v, a, entries, font.pixels) { return 1 }
-    } else {
-        v.regular = font
-        v.bold = font
-        v.italic = font
-        v.bold_italic = font
-        v.pending = mem.buffer(a)
-        view.set_size(v, font.pixels)
-        v.focused = true
-    }
+    } else { view.use_fonts(v, a, family) }
     app.size = font.pixels
     app.queue = mem.buffer(a)
     app.clipboard = mem.buffer(a)

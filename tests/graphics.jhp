@@ -1,0 +1,111 @@
+import gui as ui
+import gui.design as d
+import "../src/boxes.jhp" as boxes
+import "../src/grid.jhp" as grid
+import "../src/view.jhp" as view
+import std.arena as mem
+import std.bytes { length }
+import std.testing { expect, expect_equal }
+
+fn pixel(w: *ui.Window, x: i64, y: i64) -> i64 {
+    let data = ui.read_pixels(w) as *u32
+    expect(data != null)
+    let px = ui.scaled(x + view.PAD_X, w.scale)
+    let py = ui.scaled(y + view.PAD_Y, w.scale)
+    data[py * w.pixels_w + px] as i64 & 0xffffff
+}
+
+pub fn check() {
+    let a = mem.arena()
+    var w = zeroed(ui.Window)
+    var v = zeroed(view.View)
+    var g = zeroed(grid.Grid)
+    expect(ui.offscreen(&w, 128, 150))
+    // No font is installed on the view. Any accidental text fallback
+    // makes the draw fail before the pixel checks.
+    v.pending = mem.buffer(a)
+    view.set_size(&v, 17)
+    grid.init(&g, a, 9, 6)
+    let sample = "╔═╦═╗ ┍━┑\r\n╠═╬═╣ │ │\r\n╚═╩═╝ ┕━┙\r\n▘▝▖▗▚▞░▒▓\r\n⠁⣀⣿ ╱╲╳ ┄\r\n ❮ ❯ ✓ ✔\x1b[?25l"
+    grid.feed(&g, sample, length(sample))
+    for scale in [120, 150, 240] {
+        expect(ui.resize_offscreen(&w, 128, 150, scale))
+        expect(view.draw(&w, &v, &g))
+        // Two continuous outer rails and an open center at the crossing.
+        for x in 2..47 {
+            expect_equal(pixel(&w, x, 9), d.TEXT)
+            expect_equal(pixel(&w, x, 59), d.TEXT)
+        }
+        expect_equal(pixel(&w, 24, 34), d.CANVAS)
+        expect_equal(pixel(&w, 22, 32), d.TEXT)
+        expect_equal(pixel(&w, 26, 36), d.TEXT)
+        expect_equal(pixel(&w, 71, 10), d.TEXT)
+        expect_equal(pixel(&w, 71, 11), d.TEXT)
+        expect_equal(pixel(&w, 64, 24), d.TEXT)
+        expect_equal(pixel(&w, 65, 24), d.CANVAS)
+
+        // Odd-height quadrants partition the cell without a seam.
+        for y in 69..92 {
+            let upper = y < 80
+            expect_equal(pixel(&w, 44, y), if upper { d.TEXT } else { d.CANVAS })
+            expect_equal(pixel(&w, 45, y), if upper { d.CANVAS } else { d.TEXT })
+            expect_equal(pixel(&w, 45, y), pixel(&w, 54, y))
+        }
+        let light = pixel(&w, 65, 75)
+        let middle = pixel(&w, 75, 75)
+        let dark = pixel(&w, 85, 75)
+        expect(d.CANVAS < light && light < middle && middle < dark && dark < d.TEXT)
+        expect_equal(pixel(&w, 2, 95), d.TEXT)
+        expect_equal(pixel(&w, 7, 95), d.CANVAS)
+        expect_equal(pixel(&w, 12, 112), d.TEXT)
+        expect_equal(pixel(&w, 17, 112), d.TEXT)
+        for y in 92..115 {
+            expect_equal(pixel(&w, 39, y), d.CANVAS)
+            expect_equal(pixel(&w, 70, y), d.CANVAS)
+        }
+        // The two shell prompt chevrons point in opposite directions.
+        expect(pixel(&w, 13, 126) != d.CANVAS && pixel(&w, 17, 126) == d.CANVAS)
+        expect(pixel(&w, 33, 126) == d.CANVAS && pixel(&w, 37, 126) != d.CANVAS)
+        for y in 115..138 {
+            expect_equal(pixel(&w, 49, y), d.CANVAS)
+            expect_equal(pixel(&w, 80, y), d.CANVAS)
+        }
+    }
+    expect(!boxes.supported(0x24ff) && !boxes.supported(0x25a0) && !boxes.supported(0x2900))
+    ui.close(&w)
+    mem.release(a)
+}
+
+pub fn cursor() {
+    let a = mem.arena()
+    var w = zeroed(ui.Window)
+    var v = zeroed(view.View)
+    var g = zeroed(grid.Grid)
+    expect(ui.offscreen(&w, 128, 80))
+    v.pending = mem.buffer(a)
+    view.set_size(&v, 17)
+    grid.init(&g, a, 4, 2)
+    for bg in [d.CANVAS, d.ACCENT, 0xffffff] {
+        grid.at(&g, 0, 0).bg = bg as u32
+        v.focused = true
+        let ink = if bg == d.CANVAS { d.ACCENT } else { d.ON_ACCENT }
+        g.cursor = 1
+        expect(view.draw(&w, &v, &g))
+        expect_equal(pixel(&w, 5, 10), ink)
+        g.cursor = 3
+        expect(view.draw(&w, &v, &g))
+        expect_equal(pixel(&w, 5, 20), ink)
+        expect_equal(pixel(&w, 5, 10), bg)
+        g.cursor = 5
+        expect(view.draw(&w, &v, &g))
+        expect_equal(pixel(&w, 1, 10), ink)
+        expect_equal(pixel(&w, 2, 10), bg)
+        v.focused = false
+        expect(view.draw(&w, &v, &g))
+        expect_equal(pixel(&w, 0, 10), if bg == d.CANVAS { d.QUIET } else { d.ON_ACCENT })
+        expect_equal(pixel(&w, 1, 10), bg)
+        expect_equal(grid.at(&g, 0, 0).bg as i64, bg)
+    }
+    ui.close(&w)
+    mem.release(a)
+}

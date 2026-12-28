@@ -1,14 +1,65 @@
-// Font line spacing leaves gaps between successive box and block glyphs.
-// These shapes instead meet at the exact edges of neighbouring cells.
+// Terminal graphics meet at cell edges. A font's advance and line spacing
+// are useful for text, but would leave gaps in a table or a plot.
 import gui as ui
 
 pub fn supported(cp: i64) -> bool {
-    (cp >= 0x2500 && cp <= 0x2503) || (cp >= 0x250c && cp <= 0x254b) ||
-    (cp >= 0x256d && cp <= 0x2570) || (cp >= 0x2580 && cp <= 0x2590) ||
-    cp == 0x2594 || cp == 0x2595
+    (cp >= 0x2500 && cp <= 0x259f) || (cp >= 0x2800 && cp <= 0x28ff) ||
+    cp == 0x2713 || cp == 0x2714 || cp == 0x276e || cp == 0x276f
+}
+
+// The check and chevrons used by shell prompts are not present in
+// every monospace face. Match their cap height to the surrounding text.
+fn symbol(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
+    let cx = r.x + r.width / 2
+    let cy = r.y + r.height / 2
+    let half = (r.width + 1) / 2
+    let thick = r.width as f32 * (if cp == 0x2713 { 0.16f32 } else { 0.24f32 })
+    if cp == 0x2713 || cp == 0x2714 {
+        let extent = (r.width * 3 + 4) / 8
+        return ui.line(w, cx - extent, cy, cx - 1, cy + extent - 1, thick, color) &&
+               ui.line(w, cx - 1, cy + extent - 1, cx + extent, cy - extent, thick, color)
+    }
+    let dx = if cp == 0x276f { half / 2 } else { -half / 2 }
+    ui.line(w, cx - dx, cy - half, cx + dx, cy, thick, color) &&
+    ui.line(w, cx + dx, cy, cx - dx, cy + half, thick, color)
+}
+
+// U+2800 encodes dots 1–3 down the left, 4–6 down the right and 7–8
+// on the fourth row. Share the same pitch across adjacent cells.
+fn braille(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
+    let size = (r.width + 1) / 3
+    for col in 0..2 {
+        for row in 0..4 {
+            let bit = if row < 3 { 3 * col + row } else { 6 + col }
+            if (cp & (1 << bit)) == 0 { continue }
+            let x = r.x + ((2 * col + 1) * r.width - 2 * size + 2) / 4
+            let y = r.y + ((2 * row + 1) * r.height - 4 * size + 4) / 8
+            if !ui.rounded(w, ui.rect(x, y, size, size), size / 2, color) { return false }
+        }
+    }
+    true
+}
+
+fn quadrants(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
+    // Split odd dimensions exactly like the adjacent half blocks.
+    let left = (r.width + 1) / 2
+    let top = r.height / 2
+    let ul = cp >= 0x2598 && cp <= 0x259c
+    let ur = cp >= 0x259b
+    let ll = cp == 0x2596 || cp == 0x2599 || cp == 0x259b || cp >= 0x259e
+    let lr = cp == 0x2597 || cp == 0x2599 || cp == 0x259a || cp == 0x259c || cp == 0x259f
+    (!ul || ui.fill(w, ui.rect(r.x, r.y, left, top), color)) &&
+    (!ur || ui.fill(w, ui.rect(r.x + left, r.y, r.width - left, top), color)) &&
+    (!ll || ui.fill(w, ui.rect(r.x, r.y + top, left, r.height - top), color)) &&
+    (!lr || ui.fill(w, ui.rect(r.x + left, r.y + top, r.width - left, r.height - top), color))
 }
 
 fn block(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
+    if cp >= 0x2596 { return quadrants(w, r, cp, color) }
+    if cp >= 0x2591 && cp <= 0x2593 {
+        let tone = ui.rgba(color, (cp - 0x2590) as f32 * 0.25f32)
+        return ui.paint(w, r, 0.0, ui.Paint { top: tone, bottom: tone, stroke: 0.0, softness: 0.0 })
+    }
     var b = r
     if cp == 0x2580 { b.height = r.height / 2 }
     else if cp == 0x2594 { b.height = (r.height + 4) / 8 }
@@ -36,32 +87,148 @@ fn corner(w: *ui.Window, r: ui.Rect, cp: i64, weight: i64, color: i64) -> bool {
     ui.unclip(w) && ok
 }
 
-pub fn draw(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
-    if cp >= 0x2580 { return block(w, r, cp, color) }
-    let weight = (r.width + 7) / 9
-    if cp >= 0x256d { return corner(w, r, cp, weight, color) }
-    let horizontal = cp == 0x2500 || cp == 0x2501
-    let vertical = cp == 0x2502 || cp == 0x2503
-    let heavy = cp == 0x2501 || cp == 0x2503 || cp == 0x250f || cp == 0x2513 ||
-                cp == 0x2517 || cp == 0x251b || cp == 0x2523 || cp == 0x252b ||
-                cp == 0x2533 || cp == 0x253b || cp == 0x254b
-    let n = if heavy { weight * 2 } else { weight }
-    let x = r.x + (r.width - n) / 2
-    let y = r.y + (r.height - n) / 2
-    let left = horizontal || (cp >= 0x2510 && cp <= 0x2513) || (cp >= 0x2518 && cp <= 0x251b) || cp >= 0x2524
-    let right = horizontal || (cp >= 0x250c && cp <= 0x250f) || (cp >= 0x2514 && cp <= 0x2517) ||
-                (cp >= 0x251c && cp <= 0x2523) || cp >= 0x252c
-    let up = vertical || (cp >= 0x2514 && cp <= 0x252b) || cp >= 0x2534
-    let down = vertical || (cp >= 0x250c && cp <= 0x2513) || (cp >= 0x251c && cp <= 0x2533) || cp >= 0x253c
-    if left || right {
-        let a = if left { r.x } else { x }
-        let b = if right { r.x + r.width } else { x + n }
-        if !ui.fill(w, ui.rect(a, y, b - a, n), color) { return false }
-    }
-    if up || down {
-        let a = if up { r.y } else { y }
-        let b = if down { r.y + r.height } else { y + n }
-        if !ui.fill(w, ui.rect(x, a, n, b - a), color) { return false }
+fn diagonal(w: *ui.Window, r: ui.Rect, cp: i64, n: i64, color: i64) -> bool {
+    if !ui.clip(w, r) { return false }
+    let x = r.x + r.width
+    let y = r.y + r.height
+    let ok = (cp == 0x2572 || ui.line(w, r.x, y, x, r.y, n as f32, color)) &&
+             (cp == 0x2571 || ui.line(w, r.x, r.y, x, y, n as f32, color))
+    ui.unclip(w) && ok
+}
+
+// Express both orientations in coordinates along and across the stroke.
+fn bar(w: *ui.Window, r: ui.Rect, vertical: bool, start: i64, end: i64,
+       across: i64, width: i64, color: i64) -> bool {
+    if vertical { return ui.fill(w, ui.rect(r.x + across, r.y + start, width, end - start), color) }
+    ui.fill(w, ui.rect(r.x + start, r.y + across, end - start, width), color)
+}
+
+fn dashed(w: *ui.Window, r: ui.Rect, cp: i64, weight: i64, color: i64) -> bool {
+    let vertical = cp % 4 >= 2
+    let n = weight * (1 + cp % 2)
+    let length = if vertical { r.height } else { r.width }
+    let across = ((if vertical { r.width } else { r.height }) - n) / 2
+    let count = if cp >= 0x254c { 2 } else if cp >= 0x2508 { 4 } else { 3 }
+    for i in 0..count {
+        let first = i * length / count
+        let last = (i + 1) * length / count
+        let gap = (last - first + 1) / 3
+        if !bar(w, r, vertical, first + gap / 2, last - (gap + 1) / 2, across, n, color) { return false }
     }
     true
+}
+
+// Arms in stroke widths. The Unicode ranges group corners, tees and
+// crosses differently. Keep their weight order explicit.
+struct Arms { left: i64, right: i64, up: i64, down: i64 }
+fn arms(left: i64, right: i64, up: i64, down: i64) -> Arms { Arms { left, right, up, down } }
+
+fn junction(cp: i64) -> Arms {
+    if cp < 0x2504 {
+        let n = 1 + cp % 2
+        return if cp < 0x2502 { arms(n, n, 0, 0) } else { arms(0, 0, n, n) }
+    }
+    if cp < 0x251c {
+        let h = 1 + cp % 2
+        let v = 1 + cp / 2 % 2
+        let right = (cp - 0x250c) / 4 % 2 == 0
+        let down = cp < 0x2514
+        return arms(if right { 0 } else { h }, if right { h } else { 0 },
+                    if down { 0 } else { v }, if down { v } else { 0 })
+    }
+    if cp < 0x252c {
+        let tee = [arms(0, 1, 1, 1), arms(0, 2, 1, 1), arms(0, 1, 2, 1), arms(0, 1, 1, 2),
+                   arms(0, 1, 2, 2), arms(0, 2, 2, 1), arms(0, 2, 1, 2), arms(0, 2, 2, 2)]
+        let t = tee[(cp - 0x251c) % 8]
+        return if cp < 0x2524 { t } else { arms(t.right, 0, t.up, t.down) }
+    }
+    if cp < 0x253c {
+        let i = cp - 0x252c
+        let v = 1 + i / 4 % 2
+        return arms(1 + i % 2, 1 + i / 2 % 2, if i < 8 { 0 } else { v }, if i < 8 { v } else { 0 })
+    }
+    if cp < 0x254c {
+        let cross = [arms(1, 1, 1, 1), arms(2, 1, 1, 1), arms(1, 2, 1, 1), arms(2, 2, 1, 1),
+                     arms(1, 1, 2, 1), arms(1, 1, 1, 2), arms(1, 1, 2, 2), arms(2, 1, 2, 1),
+                     arms(1, 2, 2, 1), arms(2, 1, 1, 2), arms(1, 2, 1, 2), arms(2, 2, 2, 1),
+                     arms(2, 2, 1, 2), arms(2, 1, 2, 2), arms(1, 2, 2, 2), arms(2, 2, 2, 2)]
+        return cross[cp - 0x253c]
+    }
+    let half = [arms(1, 0, 0, 0), arms(0, 0, 1, 0), arms(0, 1, 0, 0), arms(0, 0, 0, 1),
+                arms(2, 0, 0, 0), arms(0, 0, 2, 0), arms(0, 2, 0, 0), arms(0, 0, 0, 2),
+                arms(1, 2, 0, 0), arms(0, 0, 1, 2), arms(2, 1, 0, 0), arms(0, 0, 2, 1)]
+    half[cp - 0x2574]
+}
+
+fn line(w: *ui.Window, r: ui.Rect, vertical: bool, a: Arms, n: i64, color: i64) -> bool {
+    let length = if vertical { r.height } else { r.width }
+    let extent = if vertical { r.width } else { r.height }
+    let l = a.left * n
+    let rgt = a.right * n
+    if l == rgt { return l == 0 || bar(w, r, vertical, 0, length, (extent - l) / 2, l, color) }
+    let join = (if a.up > a.down { a.up } else { a.down }) * n
+    let middle = (length - join) / 2
+    (l == 0 || bar(w, r, vertical, 0, middle + join, (extent - l) / 2, l, color)) &&
+    (rgt == 0 || bar(w, r, vertical, middle, length, (extent - rgt) / 2, rgt, color))
+}
+
+// For double rules, each arm counts parallel rails instead of weights.
+fn rails(cp: i64) -> Arms {
+    if cp == 0x2550 { return arms(2, 2, 0, 0) }
+    if cp == 0x2551 { return arms(0, 0, 2, 2) }
+    let shape = (cp - 0x2552) / 3
+    let style = (cp - 0x2552) % 3
+    let h = if style == 1 { 1 } else { 2 }
+    let v = if style == 0 { 1 } else { 2 }
+    let left = shape >= 6 || shape % 2 == 1
+    let right = shape >= 6 || shape % 2 == 0
+    let up = shape >= 2 && shape != 6
+    let down = shape < 2 || (shape >= 4 && shape != 7)
+    arms(if left { h } else { 0 }, if right { h } else { 0 },
+         if up { v } else { 0 }, if down { v } else { 0 })
+}
+
+fn parallel(w: *ui.Window, r: ui.Rect, vertical: bool, a: Arms, n: i64, color: i64) -> bool {
+    let length = if vertical { r.height } else { r.width }
+    let center = ((if vertical { r.width } else { r.height }) - n) / 2
+    let count = if a.left > a.right { a.left } else { a.right }
+    let delta = if r.width < 8 { n } else { n + 1 }
+    let cross = if a.up == 2 || a.down == 2 { delta } else { 0 }
+    let middle = (length - n) / 2
+    for i in 0..count {
+        let y = center + (if count == 1 { 0 } else if i == 0 { -delta } else { delta })
+        // At a double elbow the inner rail turns at the nearest branch.
+        // The outer rail continues through to the far one.
+        if count == 2 && (if i == 0 { a.up } else { a.down }) == 2 {
+            if a.left > 0 && !bar(w, r, vertical, 0, middle - cross + n, y, n, color) { return false }
+            if a.right > 0 && !bar(w, r, vertical, middle + cross, length, y, n, color) { return false }
+        } else {
+            let start = if a.left > 0 { 0 } else { middle - cross }
+            let end = if a.right > 0 { length } else { middle + cross + n }
+            if !bar(w, r, vertical, start, end, y, n, color) { return false }
+        }
+    }
+    true
+}
+
+pub fn draw(w: *ui.Window, r: ui.Rect, cp: i64, color: i64) -> bool {
+    if !supported(cp) { return false }
+    if cp >= 0x2800 { return braille(w, r, cp, color) }
+    if cp >= 0x2700 {
+        if !ui.clip(w, r) { return false }
+        let ok = symbol(w, r, cp, color)
+        return ui.unclip(w) && ok
+    }
+    if cp >= 0x2580 { return block(w, r, cp, color) }
+    let n = (r.width + 7) / 9
+    if cp >= 0x2571 && cp <= 0x2573 { return diagonal(w, r, cp, n, color) }
+    if cp >= 0x256d && cp <= 0x2570 { return corner(w, r, cp, n, color) }
+    if (cp >= 0x2504 && cp < 0x250c) || (cp >= 0x254c && cp < 0x2550) {
+        return dashed(w, r, cp, n, color)
+    }
+    let pair = cp >= 0x2550 && cp < 0x256d
+    let a = if pair { rails(cp) } else { junction(cp) }
+    let b = arms(a.up, a.down, a.left, a.right)
+    if pair { return parallel(w, r, false, a, n, color) && parallel(w, r, true, b, n, color) }
+    line(w, r, false, a, n, color) && line(w, r, true, b, n, color)
 }

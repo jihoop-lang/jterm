@@ -17,8 +17,9 @@ layout-aware keys still work.
 | Action | Shortcut |
 | --- | --- |
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
+| Select a word or logical line | Double-click or triple-click. Drag to extend by the same unit. |
 | Copy the selection or paste text | Ctrl+Shift+C or Ctrl+Shift+V. Shift+Insert also pastes. |
-| Read earlier output | Mouse wheel or Shift+PageUp and Shift+PageDown |
+| Read earlier output | Use the wheel, Shift+PageUp or Shift+PageDown. Move over the right margin to drag the scrollbar. |
 | Find text in a standalone window | Ctrl+Shift+F |
 | Enlarge, shrink or reset the font | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
 | Interrupt a foreground command | Ctrl+C |
@@ -33,8 +34,9 @@ the application. Pasting line breaks into a shell can run commands.
 Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`
 and press **Enter** to select the newest match. Press **Enter** again to
 search backward or **Shift+Enter** to move forward. Both directions wrap.
-**Ctrl+Shift+C** copies the match. **Escape** closes the prompt and leaves
-the text selected.
+You can also use **Up** and **Down** or click the arrow buttons. The bar
+moves above the output if it would cover the match. **Ctrl+Shift+C**
+copies the match. **Escape** or the close button leaves the text selected.
 
 Search uses the current screen and scrollback. It matches whole characters
 and crosses soft wraps. An explicit line break ends a match. The query
@@ -44,11 +46,11 @@ shortcuts.
 Use the mouse or **Left** and **Right** to move through the query.
 Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible
-character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.0.0/widgets)
+character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.1.0/widgets)
 keeps the pending composition and clipboard request with the query.
 Closing Find discards late replies.
 
-![Finding Korean text in prior output](@/find.png)
+![Finding Prompt in the output of grep](@/find.png)
 
 ## Grid and scrollback
 
@@ -59,7 +61,11 @@ and focus events. Try `vim`, `tmux` or the workspace's `tui` gallery.
 The primary screen rewraps on resize. The application receives the new
 PTY dimensions.
 
-![The interactive tui palette at 74 columns and 20 rows](@/gallery.png)
+Box drawings, blocks and Braille use cell geometry so adjacent lines meet
+at each zoom level. The terminal palette affects the first 16 ANSI colors.
+The remaining indexed colors and explicit RGB sequences keep their values.
+
+![ANSI syntax colors and a continuous box border in bat](@/gallery.png)
 
 The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.
 The main screen and its history share 1,024 rows. A cell holds up to

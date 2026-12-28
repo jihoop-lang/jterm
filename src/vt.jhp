@@ -2,8 +2,10 @@
 fn level(n: i64) -> i64 { if n == 0 { 0 } else { 55 + n * 40 } }
 
 fn palette(i: i64) -> i64 {
-    let colors = [0x222936, 0xf67d87, 0x84d6a5, 0xf3c978, 0x81afff, 0xc69af1, 0x61d6de, 0xd3dce8,
-                  0x77859b, 0xff9b9b, 0xa2f6c0, 0xffdf98, 0xa4caff, 0xe1bcff, 0x9ef5f2, 0xffffff]
+    // Theme only the 16 ANSI slots. Applications that select an exact
+    // cube entry, grayscale level or 24-bit color keep their own values.
+    let colors = [d.CONTROL, d.RED, d.GREEN, d.YELLOW, d.BLUE, d.VIOLET, d.CYAN, 0xd8d5cb,
+                  d.QUIET, 0xffb7ac, 0xd1e7ac, 0xffdaa1, 0xb5d6f4, 0xe0c5f3, 0xa9e9de, 0xfffdf5]
     if i < 0 || i > 255 { return FG }
     if i < 16 { return colors[i] }
     if i >= 232 { return (8 + (i - 232) * 10) * 0x010101 }
