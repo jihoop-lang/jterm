@@ -47,8 +47,9 @@ pub struct Grid {
     private g1_graphics: bool, private shifted: bool
     upper: i64, lower: i64, tabs: [WIDTH]bool
     hidden: bool, cursor: i64, autowrap: bool, origin: bool, insert: bool
-    app_keys: bool, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
+    app_keys: bool, modify_keys: i64, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
     mode: i64, params: [32]i64, sub: [32]bool, index: i64, prefix: u8, intermediate: u8
+    has_number: bool
     bytes: [4]u8, used: i64, reply: *mem.Buffer
     art: *pictures.Store, transfer: wire.Transfer, cw: i64, ch: i64
 }
@@ -212,6 +213,7 @@ fn defaults(g: *Grid) {
     g.hidden = false
     g.cursor = 0
     g.app_keys = false
+    g.modify_keys = 0
     g.bracketed = false
     g.mouse = 0
     g.sgr_mouse = false

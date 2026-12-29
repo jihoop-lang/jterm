@@ -39,6 +39,42 @@ pub fn test_encoding(ctx: *Context) -> i64 {
     0
 }
 
+// Keep legacy Ctrl keys at level 1 and distinguish Ctrl+I, Tab and Shift+Tab at level 2.
+pub fn test_modified_keys(ctx: *Context) {
+    let b = mem.buffer(ctx.mem)
+    keys.stroke_mode(b, 105, ui.CTRL, false, 0)
+    keys.stroke_mode(b, 105, ui.CTRL, false, 1)
+    keys.stroke_mode(b, 99, ui.CTRL, false, 1)
+    keys.stroke_mode(b, 65, ui.SHIFT, false, 1)
+    keys.stroke_mode(b, 13, ui.CTRL, false, 1)
+    keys.stroke_mode(b, 49, ui.CTRL, false, 1)
+    keys.stroke_mode(b, 120, ui.ALT, false, 1)
+    expect(equal(mem.as_c_string(b), "\t\t\x03A\x1b[27;5;13~\x1b[27;5;49~\x1b[27;3;120~"))
+    b.len = 0
+    keys.stroke_mode(b, 123, ui.CTRL | ui.SHIFT, false, 1)
+    keys.stroke_mode(b, 95, ui.CTRL | ui.SHIFT, false, 1)
+    keys.stroke_mode(b, 63, ui.CTRL | ui.SHIFT, false, 1)
+    expect(equal(mem.as_c_string(b), "\x1b\x1b[27;6;95~\x1b[27;6;63~"))
+    b.len = 0
+    keys.stroke_mode(b, 105, ui.CTRL, false, 2)
+    keys.stroke_mode(b, 9, 0, false, 2)
+    keys.stroke_mode(b, 9, ui.SHIFT, false, 2)
+    keys.stroke_mode(b, 73, ui.CTRL | ui.SHIFT, false, 2)
+    keys.stroke_mode(b, 0xd55c, ui.CTRL | ui.ALT, false, 2)
+    expect(equal(mem.as_c_string(b), "\x1b[27;5;105~\t\x1b[27;2;9~\x1b[27;6;73~\x1b[27;7;54620~"))
+    b.len = 0
+    keys.stroke_mode(b, 8, ui.CTRL, false, 2)
+    keys.stroke_mode(b, 8, ui.SHIFT, false, 2)
+    keys.stroke_mode(b, 27, ui.CTRL, false, 2)
+    keys.stroke_mode(b, 33, ui.SHIFT, false, 2)
+    keys.stroke_mode(b, 65, ui.SHIFT, false, 2)
+    keys.stroke_mode(b, 0xd55c, ui.SHIFT, false, 2)
+    keys.stroke_mode(b, ui.UP, 0, true, 2)
+    keys.stroke_mode(b, ui.F1, ui.ALT, true, 2)
+    keys.stroke_mode(b, 99, ui.SUPER, true, 2)
+    expect(equal(mem.as_c_string(b), "\x08\x1b[27;2;8~\x1b[27;5;27~!\x1b[27;2;65~한\x1bOA\x1b[1;3P"))
+}
+
 // Leave layout switching to the desktop and send only committed UTF-8 to the shell.
 pub fn test_composition(ctx: *Context) -> i64 {
     let b = mem.buffer(ctx.mem)

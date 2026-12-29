@@ -123,6 +123,11 @@ fn set_tab(g: *Grid, on: bool) {
 fn report(g: *Grid, b: u8, v: i64) {
     let reply = g.reply
     if reply.len > 8192 { return }
+    if b == 'm' && v == 4 && g.index == 0 {
+        mem.append_string(reply, "\x1b[>4;")
+        mem.append_int(reply, g.modify_keys)
+        mem.push(reply, 'm')
+    }
     if b == 'c' && v == 0 {
         if g.prefix == '>' { mem.append_string(reply, "\x1b[>0;100;0c") }
         else if g.prefix == 0 { mem.append_string(reply, "\x1b[?1;2c") }
@@ -152,7 +157,15 @@ fn csi(g: *Grid, b: u8) {
         if g.intermediate == ' ' && b == 'q' && v <= 6 { g.cursor = v }
         return
     }
-    if b == 'n' || b == 'c' || b == 't' { report(g, b, v); return }
+    // Xterm modifyOtherKeys is session state, independent of SGR and screen switches.
+    if g.prefix == '>' && (b == 'm' || b == 'n') {
+        if g.index == 0 && (v == 4 || (b == 'm' && !g.has_number)) { g.modify_keys = 0 }
+        if b == 'm' && v == 4 && g.index == 1 && !g.sub[1] && g.params[1] <= 2 {
+            g.modify_keys = g.params[1]
+        }
+        return
+    }
+    if b == 'n' || b == 'c' || b == 't' || (b == 'm' && g.prefix == '?') { report(g, b, v); return }
     if b == 'l' || b == 'h' {
         if g.prefix != 0 && g.prefix != '?' { return }
         let last = g.index
@@ -230,6 +243,7 @@ fn escape(g: *Grid, b: u8) {
         g.index = 0
         g.prefix = 0
         g.intermediate = 0
+        g.has_number = false
     }
     if b == ']' || b == 'P' || b == '_' || b == '^' || b == 'X' {
         wire.start(&g.transfer, b)
@@ -301,12 +315,15 @@ fn consume(g: *Grid, b: u8) {
         let index = g.index
         if index < 0 || index >= g.params.len { g.mode = 0; return }
         if b >= '0' && b <= '9' {
+            g.has_number = true
             g.params[index] = clamp(g.params[index] * 10 + (b as i64) - 48, 0, 65535)
         } else if b == ';' || b == ':' {
             if index < g.sub.len - 1 { g.index = index + 1; g.sub[index + 1] = b == ':' }
             else { g.intermediate = 255 }
-        } else if b >= 60 && b <= 63 { g.prefix = b }
-        else if b >= 32 && b <= 47 { g.intermediate = b }
+        } else if b >= 60 && b <= 63 {
+            if index != 0 || g.has_number || g.prefix != 0 { g.intermediate = 255 }
+            else { g.prefix = b }
+        } else if b >= 32 && b <= 47 { g.intermediate = b }
         else if b >= 64 { g.mode = 0; csi(g, b) }
         return
     }

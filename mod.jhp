@@ -144,7 +144,7 @@ fn key(app: *Terminal, code: i64, mods: i64) -> bool {
     if mods == ui.CTRL && (code == 67 || code == 99) { cancel_paste(app) }
     scroll(app, -g.page.offset)
     if view.clear_selection(v) { app.dirty = true }
-    keys.stroke(input(app), code, mods, g.app_keys)
+    keys.stroke_mode(input(app), code, mods, g.app_keys, g.modify_keys)
     true
 }
 
