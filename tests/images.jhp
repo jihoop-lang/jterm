@@ -5,7 +5,10 @@ import "../src/base64.jhp" as base64
 import gui as ui
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
-import std.testing { expect, expect_equal }
+import std.testing { expect, expect_equal, expect_command, exact }
+import std.string { from_c, view as bytes_view }
+import std.task { Context, write }
+import "../testing/fixture.jhp" { terminal }
 
 // A 2 × 2 PNG with an opaque red and a fully transparent blue corner.
 fn png() -> *u8 {
@@ -251,4 +254,47 @@ fn draw(w: *ui.Window, g: *grid.Grid, a: *mem.Arena) -> i64 {
     send(g, "\x1bc")
     if ui.image(w, original, v.area) { return 6 }
     0
+}
+
+// The image package's 2 by 10 RGBA row fixture with a clockwise eXIf quarter turn.
+fn rotated() -> *u8 {
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAAKCAYAAACe5Y9JAAAAKGVYSWZNTQAqAAAACgAAAAIBAwADAAAAAQABAAABEgADAAAAAQAGAAAAAAAAUT1ygQAAAABJREFUNa8GHgAAAANJREFUeJxjqmeCvgAAAABJREFUNa8GHgAAAERJREFUYVD1yrcFAgZhi9imgNJZ+xnVvAumgkSYhKGA2cApNF0DCFhgIgxF0/c8XH/lpxxj66rzX1AVxxe1iGtorNAAAOOdFuHVHaDiAAAAAElEQVQ1rwYeAAAAAElFTkSuQmCC"
+}
+
+// Apply metadata before OSC 1337 sizing, but preserve Kitty crop coordinates in the stored PNG.
+pub fn test_orientation() -> i64 { with_grid(20, 8, orientation) }
+
+fn orientation(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    send(g, "\x1b]1337;File=inline=1;width=100px:")
+    send(g, rotated())
+    send(g, "\x07")
+    if g.art.count != 1 { return 1 }
+    let photo = &g.art.placements[0]
+    if photo.source.width != 10 || photo.source.height != 2 { return 2 }
+    if photo.cols != 10 || photo.rows != 1 || photo.width != 100 || photo.height != 20 { return 3 }
+    if g.page.y != 0 || g.page.x != 10 || g.art.cost != 80 { return 4 }
+    let rgba = photo.source.player.sequence.current.pixels
+    if !equal_bytes(rgba, "\xab\xd0\xf5\x1a", 4) || !equal_bytes(rgba + 36, "\x00\x25\x4a\x6f", 4) { return 5 }
+    send(g, "\x1b[4;1H\x1b_Ga=T,f=100,i=7,x=1,y=7,w=1,h=3,C=1;")
+    send(g, rotated())
+    send(g, "\x1b\\")
+    if g.art.count != 2 || g.art.cost != 160 { return 6 }
+    let crop = &g.art.placements[1]
+    if crop.source.width != 2 || crop.source.height != 10 { return 7 }
+    if crop.src.x != 1 || crop.src.y != 7 || crop.src.width != 1 || crop.src.height != 3 { return 8 }
+    if !equal(mem.as_c_string(g.reply), "\x1b_Gi=7;OK\x1b\\") { return 9 }
+    0
+}
+
+// Keep metadata and the original pixels intact when forwarding a photo over a pipe.
+pub fn test_forward(ctx: *Context) {
+    let encoded = str(from_c(rotated()))
+    let data = mem.buffer(ctx.mem)
+    var decoder = zeroed(base64.Decoder)
+    for ch in encoded { expect(base64.push(&decoder, data, ch, 1024)) }
+    expect_equal(decoder.count, 0)
+    let path = format(ctx.mem, f"{ctx.tmp}/사진.png")
+    write(ctx, path, str(bytes_view(data)))
+    let packet = format(ctx.mem, f"\x1b]1337;File=inline=1:{encoded}\x07\n")
+    expect_command(ctx, [terminal(ctx), "--imgcat", path], 0, exact(packet), exact(""))
 }

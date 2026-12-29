@@ -210,6 +210,11 @@ QOI and static lossless WebP use the [image decoders](https://github.com/jihoop-
 The preview fits the available space. Scroll back to see it again.
 Erasing or writing over its cells removes the placement.
 
+`--imgcat` transmits the original bytes. When displaying an OSC 1337 file,
+jterm reads the EXIF orientation in JPEG, PNG or lossless WebP before
+calculating its size. Kitty PNG crops keep the sender's stored pixel
+coordinates.
+
 * [iTerm2 inline files](https://iterm2.com/documentation-images.html)
   use OSC 1337 with `File=inline=1`. Width and height accept cells,
   pixels (`px`), percentages or `auto`. Use `preserveAspectRatio=0` to stretch.
