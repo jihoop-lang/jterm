@@ -185,6 +185,12 @@ and focus events. Try `vim`, `tmux` or the workspace's `tui` gallery.
 The primary screen rewraps on resize. The application receives the new
 PTY dimensions.
 
+Applications can check a mode before changing it and restore the user's
+settings on exit. For example, a program can send `CSI ? 2004 $ p` to
+check bracketed paste. jterm replies with `CSI ? 2004 ; 1 $ y` when
+enabled or `CSI ? 2004 ; 2 $ y` when disabled. The spaces separate
+bytes in the notation. These queries leave the mode unchanged.
+
 Box drawings, blocks and Braille use cell geometry so adjacent lines meet
 at each zoom level. Programs can select DEC line drawing in either G0
 or G1 and switch between them with Shift Out and Shift In. A border such
@@ -333,6 +339,7 @@ jihoop -C jsh build
 jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/modified_keys headless/vim_keys
+jihoop -C jterm test grid/mode_queries grid/mode_aliases grid/mode_limits headless/mode_queries
 jihoop -C jterm test headless/images
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 jihoop -C jterm test grid/theme_queries grid/palette_queries headless/color_queries

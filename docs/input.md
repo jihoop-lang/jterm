@@ -78,6 +78,25 @@ search. Closing Find discards late replies.
 
 ![Finding Prompt in the output of grep](@/find.png)
 
+## Check a terminal mode
+
+Applications can check a mode before changing it and restore the user's
+settings on exit. For example, a program can send `CSI ? 2004 $ p` to
+check bracketed paste. jterm replies with `CSI ? 2004 ; 1 $ y` when
+enabled or `CSI ? 2004 ; 2 $ y` when disabled. The spaces separate
+bytes in the notation. These queries leave the mode unchanged.
+
+jterm answers one mode per DECRQM query. A status of `0` means the
+mode is unknown. For ANSI insert mode use `CSI 4 $ p`. For DEC private
+modes add `?` before the number.
+
+| DEC mode | Setting |
+| --- | --- |
+| 1, 6, 7, 25 | Application cursor keys, origin relative to the scroll region, automatic wrap, visible cursor |
+| 47, 1047, 1049 | Alternate screen active |
+| 1000, 1002, 1003 | Mouse reporting on press and release, on drag, or on all motion |
+| 1004, 1006, 2004 | Focus events, SGR mouse encoding, bracketed paste |
+
 ## Grid and scrollback
 
 jterm sets `TERM=xterm-256color` and `COLORTERM=truecolor`. It handles

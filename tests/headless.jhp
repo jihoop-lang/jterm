@@ -150,6 +150,36 @@ dd bs=1 count=3 status=none of=legacy`
     expect_equal(read(ctx, "legacy"), "\t\t\x03")
 }
 
+// Query and restore cursor-key and paste modes around a private full-screen program.
+pub fn test_mode_queries(ctx: *Context) {
+    let d = session(ctx)
+    let on: str = "\x1b[?1;1$y\x1b[?2004;1$y\x1b[?25;2$y\x1b[?1049;1$y"
+    let off: str = "\x1b[?1;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y"
+    let reader: str = `set -e
+stty raw -echo
+query() {
+    printf '\033[?1$p\033[?2004$p\033[?25$p\033[?1049$p'
+}
+printf '\033[?1049;1;2004h\033[?25l'
+query
+dd bs=1 count="$1" status=none of=enabled
+dd bs=1 count=3 status=none of=application
+printf '\033[?25h\033[?1;2004;1049l'
+query
+dd bs=1 count="$1" status=none of=disabled
+dd bs=1 count=4 status=none of=normal`
+    let w = term.open(d, ["sh", "-c", reader, "modes", format(ctx.mem, f"{on.len}")])
+    term.wait_file("enabled", on)
+    way.key(w, "Up")
+    term.wait_file("disabled", off)
+    expect_equal(read(ctx, "application"), "\x1bOA")
+    way.key(w, "Up")
+    way.type_text(w, "x")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "normal"), "\x1b[Ax")
+}
+
 // Bind Ctrl+I and Tab separately in Vim, then type and save mixed input.
 pub fn test_vim_keys(ctx: *Context) {
     let d = session(ctx)
