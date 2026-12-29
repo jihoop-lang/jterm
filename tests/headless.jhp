@@ -82,10 +82,11 @@ fn main() { io.println("built") }
     way.resize(w, 772, 490)
     term.line(w, "stty size >dimensions")
     term.wait_file("dimensions", "20 74\n")
-    term.line(w, "sleep 20")
-    term.program(w, "sleep", true)
+    // Signal readiness after installing the handler in the foreground job.
+    term.line(w, `sh -c 'trap "echo ok >interrupted; exit" INT; echo ready >reading; read input'`)
+    term.wait_file("reading", "ready\n")
     way.key(w, "Ctrl+c")
-    term.program(w, "sleep", false)
+    term.wait_file("interrupted", "ok\n")
     term.line(w, `"$JIHOOP" build --offline`)
     term.line(w, "./out/demo >done")
     term.wait_file("done", "built\n")
@@ -115,22 +116,33 @@ dd bs=1 count=3 status=none of=message`
 pub fn test_programs(ctx: *Context) {
     let d = session(ctx)
     let w = term.shell(d)
-    term.line(w, `"$TUI_BIN"`)
-    term.program(w, "tui", true)
-    for key in ["Right", "Left", "q"] { way.key(w, key) }
-    term.program(w, "tui", false)
+    term.line(w, `"$TUI_BIN" && echo ok >gallery-exit`)
+    // Sample the solid row above the labels in the default 96×28 grid.
+    // An inactive label still uses the color of its card for the text.
+    let size = way.info(w)
+    let y = size.height * 9 / 20
+    let mint = size.width * 5 / 16
+    let apricot = size.width / 2
+    way.wait_pixels(w, fn img => px.at(img, size.width, mint, y) == 0x8edacb)
+    way.key(w, "Right")
+    way.wait_pixels(w, fn img => px.at(img, size.width, apricot, y) == 0xf0bc84)
+    way.key(w, "Left")
+    way.wait_pixels(w, fn img => px.at(img, size.width, mint, y) == 0x8edacb)
+    way.key(w, "q")
+    term.wait_file("gallery-exit", "ok\n")
     term.line(w, `"$JIHOOP" repl --en >repl-log`)
     term.wait_nonempty("repl-log")
     term.line(w, "6 * 7")
     term.line(w, ":quit")
-    term.line(w, "vi -u NONE -i NONE edited")
-    term.program(w, "vi", true)
+    // Vim can accept input once it has loaded the empty buffer and written it.
+    term.line(w, "vi -u NONE -i NONE -c 'w! vim-ready' edited && echo ok >vim-exit")
+    term.wait_file("vim-ready", "")
     expect(contains(read(ctx, "repl-log"), "42"))
     way.type_text(w, "ijterm")
     way.key(w, "Escape")
     term.line(w, ":wq")
     term.wait_file("edited", "jterm\n")
-    term.program(w, "vi", false)
+    term.wait_file("vim-exit", "ok\n")
     term.line(w, "echo restored >done")
     term.wait_file("done", "restored\n")
     term.finish(w)

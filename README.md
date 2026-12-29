@@ -346,8 +346,11 @@ The [optional groups](tests/optional.jhp) `headless` and `wayland` use
 `automation.jhp` from a sibling `../jway` checkout, Vulkan and the normal
 terminal fonts and keymap. Tests build the private Wayland compositor
 automatically. Each case has its own home, display socket and input channel.
-The `programs` case exercises the tui gallery, Jihoop REPL and Vim. Some cases
-also use Bash and tmux. Build the sibling programs for `shell` and `programs`.
+The `programs` case follows the selected color in the tui gallery, evaluates
+an expression in the Jihoop REPL and saves a file in Vim. The `shell` case
+checks that Ctrl+C reaches the foreground job. Neither case needs the
+optional Linux `/proc` task children files. Some cases also use Bash and tmux.
+Build the sibling programs for `shell` and `programs`.
 The `modified_keys` case records the exact PTY bytes. The `vim_keys` case
 requires `vi` to launch Vim with `modifyOtherKeys` support (tested on 9.1).
 
