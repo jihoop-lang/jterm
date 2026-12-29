@@ -339,6 +339,12 @@ pub fn watch(app: *Terminal, fds: *PollFd, timeout: i64) -> i64 {
     fds[0] = poll_fd(if app.ended { -1 } else { session.pidfd }, POLLIN)
     fds[1] = poll_fd(if app.ended || session.deadline != 0 { -1 } else { session.fd }, mask)
     var wait = timeout
+    // Hidden terminals may stay dirty while the host services their PTY.
+    if app.grid.sync_until != 0 {
+        let left = app.grid.sync_until - os_millis()
+        if left <= 0 { return 0 }
+        if wait < 0 || left < wait { wait = left }
+    }
     if !app.dirty && app.view.deadline != 0 {
         let delay = frame_wait(app, os_millis())
         if wait < 0 || delay < wait { wait = delay }
@@ -356,6 +362,10 @@ pub fn watch(app: *Terminal, fds: *PollFd, timeout: i64) -> i64 {
 // Call on readiness or timeout. Read final bytes even when the child
 // became waitable before the master was reported readable.
 pub fn pump(app: *Terminal) -> bool {
+    if app.grid.sync_until != 0 && app.grid.sync_until <= os_millis() {
+        grid.show_frame(&app.grid)
+        app.dirty = true
+    }
     if app.view.deadline != 0 && app.view.deadline <= os_millis() { app.dirty = true }
     if app.ended { return true }
     let done = pty.exited(&app.session)

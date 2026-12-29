@@ -168,6 +168,12 @@ check bracketed paste. jterm replies with `CSI ? 2004 ; 1 $ y` when
 enabled or `CSI ? 2004 ; 2 $ y` when disabled. The spaces separate
 bytes in the notation. These queries leave the mode unchanged.
 
+Applications can group a redraw between `CSI ? 2026 h` and `CSI ? 2026 l`.
+jterm keeps the previous frame visible while it reads the new text and
+images. Keyboard input, composition and terminal queries still work.
+If the closing sequence never arrives, jterm shows the new frame after
+one second.
+
 Box drawings, blocks and Braille use cell geometry so adjacent lines meet
 at each zoom level. The terminal palette affects the first 16 ANSI colors.
 The remaining indexed colors and explicit RGB sequences keep their values.
@@ -296,6 +302,8 @@ jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/modified_keys headless/vim_keys
 jihoop -C jterm test grid/mode_queries grid/mode_aliases grid/mode_limits headless/mode_queries
+jihoop -C jterm test grid/synchronized_output render/sync_images
+jihoop -C jterm test headless/synchronized_output headless/sync_timeout
 jihoop -C jterm test headless/images
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```

@@ -1,5 +1,5 @@
 import "../testing/fixture.jhp" { assets, font_entries }
-import "images.jhp" { drawing }
+import "images.jhp" { drawing, sync_drawing }
 import "graphics.jhp" as graphics
 import "../mod.jhp" as term
 import "../src/find.jhp" as find
@@ -11,6 +11,9 @@ import std.testing { expect, expect_equal }
 
 // Clip, blend, scroll and invalidate inline image textures.
 pub fn test_images() -> i64 { drawing() }
+
+// Paint through a synchronized image replacement and retire the old texture at the end.
+pub fn test_sync_images() -> i64 { sync_drawing() }
 
 // Resize an embedded PTY and preserve its final cells on exit.
 pub fn test_embedded(ctx: *Context) {
