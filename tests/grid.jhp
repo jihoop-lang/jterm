@@ -202,6 +202,60 @@ pub fn test_modified_keys(ctx: *Context) {
     }
 }
 
+// Answer live mode queries across PTY reads without touching style or pending wrap.
+pub fn test_mode_queries(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 4, 3)
+    send(&g, "\x1b[32m1234\x1b[?1$p\x1b[?7$p\x1b[?25$p\x1b[?2004$p\x1b[4$p\x1b[6n")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?1;2$y\x1b[?7;1$y\x1b[?25;1$y\x1b[?2004;2$y\x1b[4;2$y\x1b[1;4R"))
+    expect(g.page.wrap && !g.insert && !g.app_keys && !g.bracketed && !g.hidden)
+    send(&g, "Q")
+    expect(has(&g, 0, 1, "Q") && at(&g, 0, 1).fg as i64 == d.GREEN)
+    g.reply.len = 0
+    send(&g, "\x1b[?1;6;1004;2004h\x1b[?7;25l\x1b[4h")
+    send(&g, "\x1b[4$p\x1b[?1$p\x1b[?6$p\x1b[?7$p\x1b[?25$p\x1b[?1004$p\x1b[?2004$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[4;1$y\x1b[?1;1$y\x1b[?6;1$y\x1b[?7;2$y\x1b[?25;2$y\x1b[?1004;1$y\x1b[?2004;1$y"))
+    g.reply.len = 0
+    send(&g, "\x1bc\x1b[?25$p\x1b[?2004$p\x1b[4$p\x1b[?6$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?25;1$y\x1b[?2004;2$y\x1b[4;2$y\x1b[?6;2$y"))
+}
+
+// Mouse tracking modes are exclusive. All alternate screen commands describe one active page.
+pub fn test_mode_aliases(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 9, 3)
+    send(&g, "main\x1b[?1049h\x1b[?47$p\x1b[?1047$p\x1b[?1049$p\x1b[?1049l\x1b[?47$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?47;1$y\x1b[?1047;1$y\x1b[?1049;1$y\x1b[?47;2$y"))
+    expect(!g.alternate && has(&g, 0, 0, "m") && g.page.x == 4)
+    g.reply.len = 0
+    send(&g, "\x1b[?1000h\x1b[?1000$p\x1b[?1002;1006h\x1b[?1000$p\x1b[?1002$p")
+    send(&g, "\x1b[?1003h\x1b[?1002$p\x1b[?1003$p\x1b[?1006$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?1000;1$y\x1b[?1000;2$y\x1b[?1002;1$y\x1b[?1002;2$y\x1b[?1003;1$y\x1b[?1006;1$y"))
+}
+
+// Distinguish unknown modes from malformed queries and never return half a reply.
+pub fn test_mode_limits(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 5, 3)
+    send(&g, "\x1b[?$p\x1b[?1;6$p\x1b[?2:5$p\x1b[>25$p\x1b[??25$p\x1b[0?25$p")
+    send(&g, "\x1b[?25$$p\x1b[?2$5p\x1b[?25$p\x1b[?999999$p\x1b[?25$\x18A")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?25;1$y"))
+    expect(has(&g, 0, 0, "A"))
+    g.reply.len = 0
+    send(&g, "\x1b[25$p\x1b[?4$p\x1b[?65535$p\x1b[?00001$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[25;0$y\x1b[?4;0$y\x1b[?65535;0$y\x1b[?1;2$y"))
+    g.reply.len = 0
+    for i in 0..1025 { send(&g, "\x1b[?7$p") }
+    expect_equal(g.reply.len, 8192)
+    expect(equal_bytes(g.reply.data + 8184, "\x1b[?7;1$y", 8))
+    g.reply.len = 8184
+    send(&g, "\x1b[?2004$p")
+    expect_equal(g.reply.len, 8184)
+    g.reply.len = 0
+    send(&g, "\x1b[?2004$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2004;2$y"))
+}
+
 // Set and clear custom stops and clamp repeated tabs to the two margins.
 pub fn test_tabs(ctx: *Context) {
     var g = zeroed(Grid)

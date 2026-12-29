@@ -160,6 +160,12 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 `tui` 갤러리를 실행해 볼 수 있습니다. 창 크기가 바뀌면 기본 화면의 줄을 다시
 배치하고 새 행과 열 수를 PTY를 통해 프로그램에 알립니다.
 
+프로그램은 터미널 모드를 바꾸기 전에 상태를 확인하고 종료할 때 원래 설정을
+복원할 수 있습니다. 예를 들어 `CSI ? 2004 $ p`로 붙여넣기 구간 표시 여부를
+물으면, 켜져 있을 때는 `CSI ? 2004 ; 1 $ y`, 꺼져 있을 때는
+`CSI ? 2004 ; 2 $ y`로 응답합니다. 공백은 바이트를 구분하기 위한 표기입니다.
+조회만으로 모드가 바뀌지는 않습니다.
+
 테두리 문자, 블록, 점자 패턴은 글자 칸에 맞춰 그립니다. 글자 크기를 바꿔도
 이웃한 칸의 선이 이어집니다. 터미널 팔레트는 처음 16개 ANSI 색에 적용하며
 나머지 색상 번호와 직접 지정한 RGB 값은 그대로 표시합니다.
@@ -285,6 +291,7 @@ jihoop -C jsh build
 jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/modified_keys headless/vim_keys
+jihoop -C jterm test grid/mode_queries grid/mode_aliases grid/mode_limits headless/mode_queries
 jihoop -C jterm test headless/images
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```

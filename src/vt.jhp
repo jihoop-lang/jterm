@@ -94,6 +94,39 @@ fn mode(g: *Grid, v: i64, on: bool) {
     if v == 2004 { g.bracketed = on }
 }
 
+// DECRPM uses 0 for an unknown mode, 1 for set and 2 for reset.
+// Report the live flags rather than the last command the application sent.
+fn mode_status(g: *Grid, v: i64) -> i64 {
+    if g.prefix == 0 {
+        if v != 4 { return 0 }
+        return if g.insert { 1 } else { 2 }
+    }
+    let active = if v == 1 { g.app_keys }
+        else if v == 6 { g.origin }
+        else if v == 7 { g.autowrap }
+        else if v == 25 { !g.hidden }
+        else if v == 47 || v == 1047 || v == 1049 { g.alternate }
+        else if v == 1000 || v == 1002 || v == 1003 { g.mouse == v }
+        else if v == 1004 { g.focus }
+        else if v == 1006 { g.sgr_mouse }
+        else if v == 2004 { g.bracketed }
+        else { return 0 }
+    if active { 1 } else { 2 }
+}
+
+fn report_mode(g: *Grid, v: i64) {
+    if !g.has_number || g.overflow || g.index != 0 || (g.prefix != 0 && g.prefix != '?') { return }
+    let reply = g.reply
+    let start = reply.len
+    if start > 8192 - 7 { return }
+    mem.append_string(reply, if g.prefix == '?' { "\x1b[?" } else { "\x1b[" })
+    mem.append_int(reply, v)
+    mem.push(reply, ';')
+    mem.append_int(reply, mode_status(g, v))
+    mem.append_string(reply, "$y")
+    if reply.len > 8192 { reply.len = start }
+}
+
 fn tab(g: *Grid, distance: i64) {
     let p = &g.page
     p.wrap = false
@@ -154,6 +187,7 @@ fn csi(g: *Grid, b: u8) {
     let n = if v == 0 { 1 } else { v }
     let p = &g.page
     if g.intermediate != 0 {
+        if g.intermediate == '$' && b == 'p' { report_mode(g, v) }
         if g.intermediate == ' ' && b == 'q' && v <= 6 { g.cursor = v }
         return
     }
@@ -244,6 +278,7 @@ fn escape(g: *Grid, b: u8) {
         g.prefix = 0
         g.intermediate = 0
         g.has_number = false
+        g.overflow = false
     }
     if b == ']' || b == 'P' || b == '_' || b == '^' || b == 'X' {
         wire.start(&g.transfer, b)
@@ -311,9 +346,14 @@ fn consume(g: *Grid, b: u8) {
     if g.mode == CSI {
         let index = g.index
         if index < 0 || index >= g.params.len { g.mode = 0; return }
+        // Do not let a later '$' recover a rejected CSI or accept
+        // more parameters after the first intermediate byte.
+        if g.intermediate != 0 && b < 64 { g.intermediate = 255; return }
         if b >= '0' && b <= '9' {
             g.has_number = true
-            g.params[index] = clamp(g.params[index] * 10 + (b as i64) - 48, 0, 65535)
+            let value = g.params[index] * 10 + (b as i64) - 48
+            if value > 65535 { g.overflow = true }
+            g.params[index] = clamp(value, 0, 65535)
         } else if b == ';' || b == ':' {
             if index < g.sub.len - 1 { g.index = index + 1; g.sub[index + 1] = b == ':' }
             else { g.intermediate = 255 }
