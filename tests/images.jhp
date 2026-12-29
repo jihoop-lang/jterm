@@ -5,6 +5,7 @@ import "../src/base64.jhp" as base64
 import gui as ui
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
+import std.testing { expect, expect_equal }
 
 // A 2 × 2 PNG with an opaque red and a fully transparent blue corner.
 fn png() -> *u8 {
@@ -164,6 +165,27 @@ fn history(g: *grid.Grid, a: *mem.Arena) -> i64 {
     if g.art.count != 0 { return 6 }
     send(g, "\x1b_Ga=T,f=24,s=1,v=1;AAAA\x1b\\\x1bc")
     if g.art.count != 0 || g.art.cost != 0 { return 7 }
+    0
+}
+
+// Evict only the oldest placement of a shared image and preserve the paint order.
+pub fn test_placements() -> i64 { with_grid(10, 3, placements) }
+
+fn placements(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    send(g, "\x1b_Ga=t,i=1,f=24,s=1,v=1,q=2;AAAA\x1b\\")
+    for id in 1..66 {
+        send(g, "\x1b_Ga=p,i=1,C=1,q=2,p=")
+        send(g, mem.int_string(a, id))
+        send(g, "\x1b\\")
+    }
+    let list = pictures.placements(g.art)
+    expect_equal(list.len, 64)
+    for i, item in list { expect_equal(item.id, i + 2) }
+    send(g, "\x1b_Ga=d,d=i,i=1,p=32\x1b\\")
+    let remaining = pictures.placements(g.art)
+    expect(remaining.len == 63 && remaining[29].id == 31 && remaining[30].id == 33)
+    send(g, "\x1b_Ga=d,d=I,i=1\x1b\\")
+    expect(g.art.count == 0 && g.art.cost == 0)
     0
 }
 

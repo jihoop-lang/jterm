@@ -5,7 +5,7 @@ import std.arena as mem
 import std.socket_stream as stream
 import std.string { append, to_c }
 import std.task { Context, context, getenv, read, write }
-import std.testing { expect, expect_equal, fail }
+import std.testing { expect, fail }
 import std.text { split }
 
 struct Header { object: u32, opcode: u16, size: u16 }
@@ -48,8 +48,12 @@ fn registry(link: *stream.Stream, body: *mem.Buffer) {
             expect(size >= 24)
             let words = (stream.data(link) + 8) as *u32
             let len = words[1] as i64
-            expect(len >= 2 && size == 20 + ((len + 3) & -4))
-            let name = str(slice_from((words + 2) as *u8, len - 1))
+            let data = (words + 2) as *u8
+            if data == null || len < 2 || size != 20 + ((len + 3) & -4) {
+                fail("malformed Wayland registry announcement")
+                return
+            }
+            let name = str(slice_from(data, len - 1))
             let version = words[size / 4 - 3] as i64
             if name == "org_kde_kwin_fake_input" && version >= 4 { global = words[0] as i64 }
             if name == "zwp_text_input_manager_v3" { text_input = true }
@@ -87,14 +91,14 @@ fn toggle(link: *stream.Stream, mode: str) {
     os_pause(150)
 }
 
-fn connect(ctx: *Context, link: *stream.Stream) {
+fn connect(ctx: *Context, link: *stream.Stream, expected_pid: str) {
     let runtime = getenv(ctx, "XDG_RUNTIME_DIR")
     expect(ctx.tmp != "" && runtime == format(ctx.mem, f"{ctx.tmp}/run"))
     let path = format(ctx.mem, f"{runtime}/jterm")
     let fd = connect_local(to_c(ctx.mem, path), path.len)
     expect(stream.attach(ctx.mem, link, fd, 65536))
     let pid = peer_pid(fd)
-    expect(pid > 0 && format(ctx.mem, f"{pid}") == ctx.args[0])
+    expect(pid > 0 && format(ctx.mem, f"{pid}") == expected_pid)
     let argv = read(ctx, format(ctx.mem, f"/proc/{pid}/cmdline"))
     for arg in split(argv, "\0") { if arg == "--virtual" { return } }
     fail("expected a private virtual KWin process")
@@ -102,11 +106,13 @@ fn connect(ctx: *Context, link: *stream.Stream) {
 
 fn main(argc: i64, argv: **u8) {
     let ctx = context(argc, argv)
-    expect_equal(ctx.args.len, 2)
-    let mode = ctx.args[1]
+    defer mem.release(ctx.mem)
+    let args = ctx.args
+    if args.len != 2 { fail("expected the virtual KWin PID and the input method"); return }
+    let mode = args[1]
     expect(mode == "fcitx" || mode == "ibus")
     var link = zeroed(stream.Stream)
-    connect(ctx, &link)
+    connect(ctx, &link, args[0])
     registry(&link, mem.buffer(ctx.mem))
     os_pause(200)
     toggle(&link, mode)

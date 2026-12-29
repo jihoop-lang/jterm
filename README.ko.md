@@ -24,7 +24,7 @@ Jem의 터미널 패널에서도 같은 기능을 쓸 수 있습니다.
 
 ## Jihoop으로 설치하기
 
-Git과 [Jihoop 0.21.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
+Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](project.jhp)에 지정한 실행 파일을 빌드하고
 gui에 들어 있는 IBM Plex와 나눔고딕을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
@@ -139,7 +139,7 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 검색어 안에서 마우스나 **←**, **→**로 이동하세요. **Shift**를 누른 채로
 움직여 선택하거나 **Ctrl+A**로 전체를 선택한 뒤 입력하거나 붙여넣어
 바꿉니다. Backspace는 화면에 보이는 글자 하나를 지웁니다.
-[gui 입력란](https://github.com/jihoop-lang/gui/tree/v1.1.0/widgets)이
+[gui 입력란](https://github.com/jihoop-lang/gui/tree/main/widgets)이
 조합 중인 한글과 붙여넣기 요청을 관리합니다. 검색창을 닫으면 취소한
 조합과 클립보드 응답이 늦게 와도 버립니다.
 

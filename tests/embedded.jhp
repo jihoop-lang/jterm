@@ -37,9 +37,11 @@ fn check(w: *ui.Window, t: *term.Terminal) -> i64 {
 
 fn main(argc: i64, argv: **u8) -> i64 {
     let a = mem.arena()
+    defer mem.release(a)
     var w = zeroed(ui.Window)
     var t = zeroed(term.Terminal)
     if !ui.offscreen(&w, 260, 160) { return 10 }
+    defer ui.close(&w)
     let entries = argv + argc + 1
     var font = zeroed(ui.CellFont)
     font.face = ui.bundled_font(&w, entries, false)
@@ -50,8 +52,6 @@ fn main(argc: i64, argv: **u8) -> i64 {
     if term.open(&t, &w, a, ui.rect(0, 0, 260, 160), font, &args[0], entries) != 0 { return 11 }
     let result = check(&w, &t)
     let status = term.close(&t)
-    ui.close(&w)
-    mem.release(a)
     if result == 0 && status != 29 { return 12 }
     result
 }

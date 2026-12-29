@@ -13,21 +13,45 @@ fn palette(i: i64) -> i64 {
     (level(k / 36) << 16) | (level((k / 6) % 6) << 8) | level(k % 6)
 }
 
+// Return the number of parameters consumed by a color, or zero on a
+// truncated sequence. ISO colon syntax can include a space ID before red.
+fn color(ink: *Style, params: []i64, grouped: bool) -> i64 {
+    if params.len < 3 { return 0 }
+    var rgb = 0
+    var count = 3
+    if params[1] == 2 {
+        let red = if grouped && params.len >= 6 { 3 } else { 2 }
+        if params.len < red + 3 { return 0 }
+        rgb = ((params[red] & 255) << 16) | ((params[red + 1] & 255) << 8) | (params[red + 2] & 255)
+        count = red + 3
+    } else if params[1] == 5 { rgb = palette(params[2]) }
+    else { return 0 }
+    if params[0] == 38 { ink.fg = rgb }
+    if params[0] == 48 { ink.bg = rgb }
+    count
+}
+
 fn style(g: *Grid) {
     let ink = &g.ink
+    let last = g.index
+    if last < 0 || last >= g.params.len { return }
+    let params = g.params[..last + 1]
     var i = 0
-    while i <= g.index {
-        let v = g.params[i]
+    while i >= 0 && i < params.len {
+        let rest = params[i..]
+        let v = params[i]
         // Subparameters belong to one attribute. For example 4:3 sets
         // an underline variant and must not enable italic text.
-        var end = i
-        while end < g.index && g.sub[end + 1] { end += 1 }
+        var group = rest
+        for n in 1..rest.len {
+            if !g.sub[i + n] { group = rest[..n]; break }
+        }
         if v == 0 { *ink = normal() }
         if v == 1 { ink.bold = true }
         if v == 2 { ink.faint = true }
         if v == 22 { ink.bold = false; ink.faint = false }
         if v == 3 || v == 23 { ink.italic = v == 3 }
-        if v == 4 || v == 24 { ink.underline = v == 4 && (end == i || g.params[i + 1] != 0) }
+        if v == 4 || v == 24 { ink.underline = v == 4 && (group.len <= 1 || group[1] != 0) }
         if v == 7 || v == 27 { ink.reverse = v == 7 }
         if v == 8 || v == 28 { ink.invisible = v == 8 }
         if v == 9 || v == 29 { ink.strike = v == 9 }
@@ -38,22 +62,12 @@ fn style(g: *Grid) {
         if v >= 90 && v <= 97 { ink.fg = palette(v - 82) }
         if v >= 100 && v <= 107 { ink.bg = palette(v - 92) }
         if v == 38 || v == 48 || v == 58 {
-            var rgb = 0
-            let limit = if end == i { g.index } else { end }
-            if i + 4 <= limit && g.params[i + 1] == 2 {
-                // ISO colon syntax can include a color space before red.
-                let r = if end >= i + 5 { i + 3 } else { i + 2 }
-                rgb = ((g.params[r] & 255) << 16) | ((g.params[r + 1] & 255) << 8) | (g.params[r + 2] & 255)
-                i = r + 2
-            } else if i + 2 <= limit && g.params[i + 1] == 5 {
-                rgb = palette(g.params[i + 2])
-                i += 2
-            } else { return }
-            if v == 38 { ink.fg = rgb }
-            if v == 48 { ink.bg = rgb }
+            let grouped = group.len > 1
+            let count = color(ink, if grouped { group } else { rest }, grouped)
+            if count == 0 { return }
+            if !grouped { i += count; continue }
         }
-        if i < end { i = end }
-        i += 1
+        i += group.len
     }
 }
 
@@ -83,15 +97,27 @@ fn mode(g: *Grid, v: i64, on: bool) {
 fn tab(g: *Grid, distance: i64) {
     let p = &g.page
     p.wrap = false
+    let cols = g.cols
+    let x = p.x
+    if x < 0 || x >= cols || cols > g.tabs.len { return }
     var n = distance
-    while n > 0 && p.x < g.cols - 1 {
-        p.x += 1
-        if g.tabs[p.x] { n -= 1 }
+    if n > 0 {
+        for i in x + 1..cols {
+            p.x = i
+            if g.tabs[i] { n -= 1; if n == 0 { break } }
+        }
+    } else if n < 0 {
+        for offset in 0..x {
+            let i = x - 1 - offset
+            p.x = i
+            if g.tabs[i] { n += 1; if n == 0 { break } }
+        }
     }
-    while n < 0 && p.x > 0 {
-        p.x -= 1
-        if g.tabs[p.x] { n += 1 }
-    }
+}
+
+fn set_tab(g: *Grid, on: bool) {
+    let x = g.page.x
+    if x >= 0 && x < g.tabs.len { g.tabs[x] = on }
 }
 
 fn report(g: *Grid, b: u8, v: i64) {
@@ -129,8 +155,9 @@ fn csi(g: *Grid, b: u8) {
     if b == 'n' || b == 'c' || b == 't' { report(g, b, v); return }
     if b == 'l' || b == 'h' {
         if g.prefix != 0 && g.prefix != '?' { return }
-        var i = 0
-        while i <= g.index { mode(g, g.params[i], b == 'h'); i += 1 }
+        let last = g.index
+        if last < 0 || last >= g.params.len { return }
+        for value in g.params[..last + 1] { mode(g, value, b == 'h') }
         return
     }
     if g.prefix != 0 { return }
@@ -158,8 +185,8 @@ fn csi(g: *Grid, b: u8) {
     p.x = clamp(p.x, 0, g.cols - 1)
     if b == 'I' { tab(g, n) }
     if b == 'Z' { tab(g, -n) }
-    if b == 'g' && v == 0 { g.tabs[p.x] = false }
-    if b == 'g' && v == 3 { g.tabs = zeroed([512]bool) }
+    if b == 'g' && v == 0 { set_tab(g, false) }
+    if b == 'g' && v == 3 { g.tabs = zeroed([WIDTH]bool) }
     if b == '@' { shift(g, n) }
     if b == 'P' { shift(g, -n) }
     if b == 'r' {
@@ -212,7 +239,7 @@ fn escape(g: *Grid, b: u8) {
     if b == '7' { save(g) }
     if b == '8' { restore(g) }
     if b == 'D' || b == 'E' { newline(g); if b == 'E' { g.page.x = 0 } }
-    if b == 'H' { g.tabs[g.page.x] = true }
+    if b == 'H' { set_tab(g, true) }
     if b == 'M' {
         g.page.wrap = false
         if g.page.y == g.upper { scroll(g, g.upper, g.lower, -1) }
@@ -230,11 +257,13 @@ fn escape(g: *Grid, b: u8) {
 }
 
 fn graphic(b: u8) -> *u8 {
+    let index = (b as i64) - 96
+    if index < 0 || index >= 31 { return null }
     let map: [31]*u8 = [
         "◆", "▒", "␉", "␌", "␍", "␊", "°", "±", "␤", "␋", "┘", "┐", "┌", "└", "┼", "⎺",
         "⎻", "─", "⎼", "⎽", "├", "┤", "┴", "┬", "│", "≤", "≥", "π", "≠", "£", "·"
     ]
-    map[(b as i64) - 96]
+    map[index]
 }
 
 // Consume unhandled OSC, DCS, APC and PM strings without storing them.
@@ -266,22 +295,26 @@ fn consume(g: *Grid, b: u8) {
         return
     }
     if g.mode == CSI {
+        let index = g.index
+        if index < 0 || index >= g.params.len { g.mode = 0; return }
         if b >= '0' && b <= '9' {
-            g.params[g.index] = clamp(g.params[g.index] * 10 + (b as i64) - 48, 0, 65535)
+            g.params[index] = clamp(g.params[index] * 10 + (b as i64) - 48, 0, 65535)
         } else if b == ';' || b == ':' {
-            if g.index < 31 { g.index += 1; g.sub[g.index] = b == ':' } else { g.intermediate = 255 }
+            if index < g.sub.len - 1 { g.index = index + 1; g.sub[index + 1] = b == ':' }
+            else { g.intermediate = 255 }
         } else if b >= 60 && b <= 63 { g.prefix = b }
         else if b >= 32 && b <= 47 { g.intermediate = b }
         else if b >= 64 { g.mode = 0; csi(g, b) }
         return
     }
-    if g.graphics && b >= 96 && b <= 126 {
+    if g.graphics {
         let s = graphic(b)
-        put(g, s, tui.expected_bytes(s[0]))
-        return
+        if s != null { put(g, s, tui.expected_bytes(s[0])); return }
     }
-    g.bytes[g.used] = b
-    g.used += 1
+    let used = g.used
+    if used < 0 || used >= g.bytes.len { g.used = 0; put(g, "?", 1); return }
+    g.bytes[used] = b
+    g.used = used + 1
     if g.used == tui.expected_bytes(g.bytes[0]) {
         put(g, &g.bytes[0], g.used)
         g.used = 0

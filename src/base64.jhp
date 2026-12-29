@@ -43,22 +43,21 @@ pub fn push(d: *Decoder, out: *mem.Buffer, c: u8, limit: i64) -> bool {
 pub fn write(fd: i64, data: *u8, bytes: i64) -> bool {
     let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     var block = zeroed([4096]u8)
-    var n = 0
     var i = 0
     while i < bytes {
-        var v = data[i] as i64 << 16
-        if i + 1 < bytes { v = v | (data[i + 1] as i64 << 8) }
-        if i + 2 < bytes { v = v | data[i + 2] as i64 }
-        block[n] = alphabet[v >> 18]
-        block[n + 1] = alphabet[(v >> 12) & 63]
-        block[n + 2] = if i + 1 < bytes { alphabet[(v >> 6) & 63] } else { '=' }
-        block[n + 3] = if i + 2 < bytes { alphabet[v & 63] } else { '=' }
-        i += 3
-        n += 4
-        if n == 4096 {
-            if !write_all(fd, &block[0], n) { return false }
-            n = 0
+        var n = 0
+        while n <= block.len - 4 && i < bytes {
+            var v = data[i] as i64 << 16
+            if i + 1 < bytes { v = v | (data[i + 1] as i64 << 8) }
+            if i + 2 < bytes { v = v | data[i + 2] as i64 }
+            block[n] = alphabet[v >> 18]
+            block[n + 1] = alphabet[(v >> 12) & 63]
+            block[n + 2] = if i + 1 < bytes { alphabet[(v >> 6) & 63] } else { '=' }
+            block[n + 3] = if i + 2 < bytes { alphabet[v & 63] } else { '=' }
+            i += 3
+            n += 4
         }
+        if !write_all(fd, &block[0], n) { return false }
     }
-    write_all(fd, &block[0], n)
+    true
 }

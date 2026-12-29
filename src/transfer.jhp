@@ -155,7 +155,9 @@ fn kitty(t: *Transfer, s: *u8) -> bool {
 }
 
 fn header(t: *Transfer) -> bool {
-    t.header[t.used] = 0
+    let used = t.used
+    if used < 0 || used > HEADER_LIMIT { return false }
+    t.header[used] = 0
     let h = &t.header[0]
     if t.kind == '_' { return h[0] == 'G' && kitty(t, h+1) }
     if !has_prefix(h, "1337;File=") { return false }
@@ -166,15 +168,16 @@ fn header(t: *Transfer) -> bool {
 pub fn byte(t: *Transfer, c: u8) {
     if t.rejected { return }
     if !t.payload {
+        let used = t.used
         if (t.kind == ']' && c == ':') || (t.kind == '_' && c == ';') {
             t.payload = true
             t.rejected = !header(t)
-        } else if c < 32 || c > 126 || t.used == HEADER_LIMIT ||
-                  (t.used == 0 && c != (if t.kind == ']' { '1' } else { 'G' })) {
+        } else if c < 32 || c > 126 || used < 0 || used >= HEADER_LIMIT ||
+                  (used == 0 && c != (if t.kind == ']' { '1' } else { 'G' })) {
             t.rejected = true
         } else {
-            t.header[t.used] = c
-            t.used += 1
+            t.header[used] = c
+            t.used = used + 1
         }
         return
     }

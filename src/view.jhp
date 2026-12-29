@@ -1,6 +1,7 @@
 import gui as ui
 import gui.design as d
 import "grid.jhp" as grid
+import "pictures.jhp" as pictures
 import "boxes.jhp" as boxes
 import "selection.jhp" as sel
 pub import "selection.jhp" { Selection }
@@ -128,8 +129,11 @@ pub fn fonts(w: *ui.Window, v: *View, a: *mem.Arena, entries: **u8, px: i64) -> 
 }
 
 pub fn position(v: *View, g: *grid.Grid, x: i64, y: i64) {
-    v.mouse_x = grid.clamp((x - v.area.x - PAD_X) / v.cw, 0, g.cols - 1)
-    v.mouse_y = grid.clamp((y - v.area.y - PAD_Y) / v.ch, 0, g.rows - 1)
+    let cw = v.cw
+    let ch = v.ch
+    if cw <= 0 || ch <= 0 { return }
+    v.mouse_x = grid.clamp((x - v.area.x - PAD_X) / cw, 0, g.cols - 1)
+    v.mouse_y = grid.clamp((y - v.area.y - PAD_Y) / ch, 0, g.rows - 1)
 }
 
 pub fn stop_drag(v: *View) {
@@ -295,11 +299,11 @@ fn draw_images(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
     if !ui.clip(w, area) { return false }
     let now = os_millis()
     var ok = true
-    var i = 0
-    while i < art.count {
-        let p = &art.placements[i]
-        i += 1
+    for p in pictures.placements(art) {
         let pic = p.source
+        let cw = p.cw
+        let ch = p.ch
+        if cw <= 0 || ch <= 0 { continue }
         let y = p.y + g.page.offset
         if pic.alternate != g.alternate || y >= g.rows || y + p.rows <= 0 || p.x >= g.cols { continue }
         let player = &pic.player
@@ -313,10 +317,10 @@ fn draw_images(w: *ui.Window, v: *View, g: *grid.Grid) -> bool {
         if player.deadline != 0 && (v.deadline == 0 || player.deadline < v.deadline) {
             v.deadline = player.deadline
         }
-        let width = grid.clamp((p.width * v.cw + p.cw/2) / p.cw, 1, p.cols * v.cw)
-        let height = grid.clamp((p.height * v.ch + p.ch/2) / p.ch, 1, p.rows * v.ch)
+        let width = grid.clamp((p.width * v.cw + cw/2) / cw, 1, p.cols * v.cw)
+        let height = grid.clamp((p.height * v.ch + ch/2) / ch, 1, p.rows * v.ch)
         var dst = ui.rect(area.x + p.x * v.cw, area.y + y * v.ch, width, height)
-        if !p.stretch && (p.centered || v.cw != p.cw || v.ch != p.ch) {
+        if !p.stretch && (p.centered || v.cw != cw || v.ch != ch) {
             let fit = ui.fit_image(p.src.width, p.src.height, dst)
             if p.centered { dst = fit }
             else { dst.width = fit.width; dst.height = fit.height }

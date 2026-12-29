@@ -27,7 +27,7 @@ pub struct Cell {
     text: [37]u8, bytes: u8, width: u8, flags: u8
     fg: u32, bg: u32
 }
-struct Row { cells: [512]Cell, wrapped: bool }
+struct Row { cells: [WIDTH]Cell, wrapped: bool }
 struct Saved { x: i64, y: i64, ink: Style, graphics: bool, wrap: bool }
 pub struct Page {
     lines: *Row, capacity: i64, top: i64, history: i64, offset: i64
@@ -36,7 +36,7 @@ pub struct Page {
 pub struct Grid {
     cols: i64, rows: i64, page: Page, other: Page, alternate: bool, spare: *Row
     ink: Style, graphics: bool, last: Cell
-    upper: i64, lower: i64, tabs: [512]bool
+    upper: i64, lower: i64, tabs: [WIDTH]bool
     hidden: bool, cursor: i64, autowrap: bool, origin: bool, insert: bool
     app_keys: bool, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
     mode: i64, params: [32]i64, sub: [32]bool, index: i64, prefix: u8, intermediate: u8
@@ -50,11 +50,19 @@ pub fn clamp(value: i64, low: i64, high: i64) -> i64 {
     value
 }
 
-fn row(p: *Page, y: i64) -> *Row {
-    p.lines + ((p.top + y + p.capacity) % p.capacity)
+fn line_index(p: *Page, y: i64) -> i64 {
+    let capacity = p.capacity
+    if capacity <= 0 { return 0 }
+    (p.top + y + capacity) % capacity
 }
 
-pub fn at(g: *Grid, x: i64, y: i64) -> *Cell { &row(&g.page, y).cells[x] }
+fn row(p: *Page, y: i64) -> *Row { p.lines + line_index(p, y) }
+
+pub fn at(g: *Grid, x: i64, y: i64) -> *Cell {
+    if x < 0 || x >= WIDTH { return null }
+    &row(&g.page, y).cells[x]
+}
+
 pub fn wrapped(g: *Grid, y: i64) -> bool { row(&g.page, y).wrapped }
 
 fn normal() -> Style {
@@ -73,6 +81,7 @@ fn blank(bg: i64) -> Cell {
 
 // Erasing either half of a wide character invalidates the whole cluster.
 fn clear_line(r: *Row, start: i64, end: i64, bg: i64) {
+    if start < 0 || start >= end || end > WIDTH { return }
     var x = start
     var limit = end
     if x > 0 && r.cells[x - 1].width == 2 { x -= 1 }
@@ -92,7 +101,7 @@ fn erase(g: *Grid, y: i64, start: i64, end: i64) {
 }
 
 fn advance(p: *Page, count: i64, rows: i64) {
-    p.top = (p.top + count + p.capacity) % p.capacity
+    p.top = line_index(p, count)
     p.history = clamp(p.history + count, 0, p.capacity - rows)
     p.scrolls += count
     if p.offset > 0 { p.offset = clamp(p.offset + count, 0, p.history) }
@@ -114,6 +123,7 @@ include "image_grid.jhp"
 include "reflow.jhp"
 
 fn size_page(p: *Page, g: *Grid, cols: i64, rows: i64, history: bool) {
+    if cols < 2 || cols > WIDTH { return }
     let old_cols = g.cols
     let old_rows = g.rows
     if history && old_cols > 0 && cols != old_cols {
@@ -281,20 +291,27 @@ fn newline(g: *Grid) {
 
 fn shift(g: *Grid, distance: i64) {
     let p = &g.page
+    let x = p.x
+    let cols = g.cols
+    if x < 0 || x >= cols || cols > WIDTH { return }
     let r = row(p, p.y)
-    let n = clamp(distance, p.x - g.cols, g.cols - p.x)
-    if g.art.count > 0 { erase_images(g, p.y, p.x, g.cols) }
-    if r.cells[p.x].width == 0 { erase(g, p.y, p.x, p.x + 1) }
-    if n > 0 {
-        var i = g.cols - 1
-        while i >= p.x + n { r.cells[i] = r.cells[i - n]; i -= 1 }
-        while i >= p.x { r.cells[i] = blank(g.ink.bg); i -= 1 }
-        if r.cells[g.cols - 1].width == 2 { r.cells[g.cols - 1] = blank(g.ink.bg) }
-    } else if n < 0 {
-        var i = p.x
-        while i - n < g.cols { r.cells[i] = r.cells[i - n]; i += 1 }
-        if r.cells[p.x].width == 0 { r.cells[p.x] = blank(g.ink.bg) }
-        clear_line(r, i, g.cols, g.ink.bg)
+    if distance >= cols - x || distance <= x - cols { erase(g, p.y, x, cols); return }
+    if g.art.count > 0 { erase_images(g, p.y, x, cols) }
+    if r.cells[x].width == 0 { erase(g, p.y, x, x + 1) }
+    let empty = blank(g.ink.bg)
+    if distance > 0 {
+        let start = x + distance
+        for offset in 0..cols - start {
+            let i = cols - 1 - offset
+            r.cells[i] = r.cells[i - distance]
+        }
+        for i in x..start { r.cells[i] = empty }
+        if r.cells[cols - 1].width == 2 { r.cells[cols - 1] = empty }
+    } else if distance < 0 {
+        let end = cols + distance
+        for i in x..end { r.cells[i] = r.cells[i - distance] }
+        if r.cells[x].width == 0 { r.cells[x] = empty }
+        clear_line(r, end, cols, g.ink.bg)
     }
     r.wrapped = false
 }
@@ -305,18 +322,24 @@ fn wrap_line(g: *Grid) {
     newline(g)
 }
 
+// A wide glyph owns its trailing cell, both on input and during reflow.
+fn write_cluster(r: *Row, x: i64, c: Cell, bg: i64) {
+    let width = c.width as i64
+    if x < 0 || x >= WIDTH || (width == 2 && x == WIDTH - 1) { return }
+    if r.cells[x].width != 1 || width == 2 { clear_line(r, x, x + width, bg) }
+    r.cells[x] = c
+    if width == 2 {
+        r.cells[x + 1].width = 0
+        r.cells[x + 1].bg = c.bg
+    }
+}
+
 // The caller has made room at the cursor, including any insert-mode shift.
 fn store_cell(g: *Grid, c: Cell) {
     let p = &g.page
     let width = c.width as i64
     if g.art.count > 0 { erase_images(g, p.y, p.x, p.x + width) }
-    let r = row(p, p.y)
-    if r.cells[p.x].width != 1 || width == 2 { clear_line(r, p.x, p.x + width, g.ink.bg) }
-    r.cells[p.x] = c
-    if width == 2 {
-        r.cells[p.x + 1].width = 0
-        r.cells[p.x + 1].bg = c.bg
-    }
+    write_cluster(row(p, p.y), p.x, c, g.ink.bg)
     g.last = c
     p.x += width
     if p.x >= g.cols { p.x = g.cols - 1; p.wrap = true }
@@ -340,7 +363,7 @@ fn extend(g: *Grid, s: *u8, n: i64) -> bool {
     if at(g, x, p.y).width == 0 && x > 0 { x -= 1 }
     let prev = at(g, x, p.y)
     let used = prev.bytes as i64
-    if used == 0 || used + n > prev.text.len { return false }
+    if used <= 0 || used >= prev.text.len || n <= 0 || n > prev.text.len - used { return false }
     var c = *prev
     copy_bytes(&c.text[used], s, n)
     let glyph = tui.glyph_prefix(&c.text[0], used + n)

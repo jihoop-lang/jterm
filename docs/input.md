@@ -46,7 +46,7 @@ shortcuts.
 Use the mouse or **Left** and **Right** to move through the query.
 Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible
-character. The [gui field](https://github.com/jihoop-lang/gui/tree/v1.1.0/widgets)
+character. The [gui field](https://github.com/jihoop-lang/gui/tree/main/widgets)
 keeps the pending composition and clipboard request with the query.
 Closing Find discards late replies.
 

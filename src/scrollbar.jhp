@@ -8,9 +8,12 @@ pub fn active(b: *Scrollbar) -> bool { b.hot || b.held }
 
 fn thumb(r: ui.Rect, g: *grid.Grid) -> ui.Rect {
     let p = &g.page
-    let h = grid.clamp(r.height * g.rows / (g.rows + p.history), 12, r.height)
-    let top = (r.height - h) * (p.history - p.offset) + p.history / 2
-    ui.rect(r.x, r.y + top / p.history, r.width, h)
+    let history = p.history
+    let total = g.rows + history
+    if history <= 0 || total <= 0 || r.height <= 12 { return r }
+    let h = grid.clamp(r.height * g.rows / total, 12, r.height)
+    let top = (r.height - h) * (history - p.offset) + history / 2
+    ui.rect(r.x, r.y + top / history, r.width, h)
 }
 
 pub fn input(b: *Scrollbar, g: *grid.Grid, r: ui.Rect, e: ui.Event, enabled: bool, dirty: *bool) -> bool {
@@ -42,8 +45,8 @@ pub fn input(b: *Scrollbar, g: *grid.Grid, r: ui.Rect, e: ui.Event, enabled: boo
     }
     // A click without motion must not quantize the current row to the
     // nearest pixel when history is much taller than the window.
-    if press || b.last_y != y {
-        let travel = r.height - t.height
+    let travel = r.height - t.height
+    if travel > 0 && (press || b.last_y != y) {
         let top = grid.clamp(y - b.grip - r.y, 0, travel)
         g.page.offset = ((travel - top) * g.page.history + travel / 2) / travel
         b.last_y = y

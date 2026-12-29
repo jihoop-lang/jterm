@@ -26,7 +26,15 @@ pub struct Placement {
 
 pub struct Store {
     window: *ui.Window, images: [32]Picture, age: i64, cost: i64
-    placements: [64]Placement, count: i64
+    placements: [PLACEMENTS]Placement, count: i64
+}
+
+// Only the live prefix belongs to the display list. Removing an entry
+// preserves earlier indices, so callers deleting several walk it backwards.
+pub fn placements(s: *Store) -> [var]Placement {
+    let n = s.count
+    if n < 0 || n > s.placements.len { return s.placements[..0] }
+    s.placements[..n]
 }
 
 fn release(w: *ui.Window, pic: *Picture) {
@@ -115,10 +123,11 @@ pub fn find(s: *Store, alternate: bool, id: i64) -> *Picture {
 // Placements stay in paint order. An anonymous image has no way to be
 // recalled once its only placement is gone.
 pub fn remove(s: *Store, index: i64) {
-    let pic = s.placements[index].source
-    s.count -= 1
-    var i = index
-    while i < s.count { s.placements[i] = s.placements[i+1]; i += 1 }
+    let list = placements(s)
+    if index < 0 || index >= list.len { return }
+    let pic = list[index].source
+    for i in index..list.len - 1 { list[i] = list[i + 1] }
+    s.count = list.len - 1
     if pic.id == 0 {
         s.cost -= pic.cost
         release(s.window, pic)
@@ -126,10 +135,10 @@ pub fn remove(s: *Store, index: i64) {
 }
 
 fn forget(s: *Store, pic: *Picture) {
-    var i = s.count
-    while i > 0 {
-        i -= 1
-        if s.placements[i].source == pic { remove(s, i) }
+    let list = placements(s)
+    for offset in 0..list.len {
+        let i = list.len - 1 - offset
+        if list[i].source == pic { remove(s, i) }
     }
     if pic.cost != 0 {
         s.cost -= pic.cost
@@ -174,34 +183,32 @@ pub fn store(s: *Store, alternate: bool, pic: Picture) -> *Picture {
 
 pub fn add(s: *Store, p: Placement) {
     if p.source.id != 0 && p.id != 0 {
-        var i = 0
-        while i < s.count {
-            let old = &s.placements[i]
+        for i, old in placements(s) {
             if old.source == p.source && old.id == p.id { remove(s, i); break }
-            i += 1
         }
     }
     if s.count == PLACEMENTS { remove(s, 0) }
-    s.placements[s.count] = p
-    s.count += 1
+    let index = s.count
+    if index < 0 || index >= s.placements.len { return }
+    s.placements[index] = p
+    s.count = index + 1
 }
 
 pub fn delete(s: *Store, alternate: bool, o: *wire.Options) {
+    let list = placements(s)
     if o.delete == 0 || o.delete == 'A' || o.delete == 'a' {
         if o.delete == 'A' { clear(s, alternate); return }
-        var i = s.count
-        while i > 0 {
-            i -= 1
-            if s.placements[i].source.alternate == alternate { remove(s, i) }
+        for offset in 0..list.len {
+            let i = list.len - 1 - offset
+            if list[i].source.alternate == alternate { remove(s, i) }
         }
     } else if o.delete == 'i' || o.delete == 'I' {
         let pic = find(s, alternate, o.id)
         if pic == null { return }
         var keep = false
-        var i = s.count
-        while i > 0 {
-            i -= 1
-            let p = &s.placements[i]
+        for offset in 0..list.len {
+            let i = list.len - 1 - offset
+            let p = &list[i]
             if p.source != pic { continue }
             if o.placement == 0 || p.id == o.placement { remove(s, i) }
             else { keep = true }

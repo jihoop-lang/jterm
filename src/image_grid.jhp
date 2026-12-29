@@ -1,10 +1,10 @@
 // Included by grid.jhp. Placement coordinates are in cells relative to
 // the live page, including negative rows in primary-screen scrollback.
 fn erase_images(g: *Grid, y: i64, left: i64, right: i64) {
-    var i = g.art.count
-    while i > 0 {
-        i -= 1
-        let p = &g.art.placements[i]
+    let list = pictures.placements(g.art)
+    for offset in 0..list.len {
+        let i = list.len - 1 - offset
+        let p = &list[i]
         if p.source.alternate == g.alternate && p.y <= y && y < p.y + p.rows &&
            p.x < right && left < p.x + p.cols { pictures.remove(g.art, i) }
     }
@@ -13,10 +13,10 @@ fn erase_images(g: *Grid, y: i64, left: i64, right: i64) {
 // A partial line edit or scroll region that cuts through a placement
 // removes that placement. Keep pictures wholly outside the region intact.
 fn move_images(g: *Grid, top: i64, bottom: i64, distance: i64) {
-    var i = g.art.count
-    while i > 0 {
-        i -= 1
-        let p = &g.art.placements[i]
+    let list = pictures.placements(g.art)
+    for offset in 0..list.len {
+        let i = list.len - 1 - offset
+        let p = &list[i]
         if p.source.alternate != g.alternate || p.y > bottom || p.y + p.rows <= top { continue }
         if p.y < top || p.y + p.rows > bottom + 1 || p.y - distance < top ||
            p.y + p.rows - distance > bottom + 1 { pictures.remove(g.art, i) }
@@ -25,10 +25,10 @@ fn move_images(g: *Grid, top: i64, bottom: i64, distance: i64) {
 }
 
 fn shift_images(art: *pictures.Store, alternate: bool, distance: i64, history: i64, rows: i64) {
-    var i = art.count
-    while i > 0 {
-        i -= 1
-        let p = &art.placements[i]
+    let list = pictures.placements(art)
+    for offset in 0..list.len {
+        let i = list.len - 1 - offset
+        let p = &list[i]
         if p.source.alternate != alternate { continue }
         p.y -= distance
         if p.y + p.rows <= -history || p.y >= rows { pictures.remove(art, i) }
@@ -49,18 +49,21 @@ fn layout(g: *Grid, pic: *pictures.Picture, o: *wire.Options, p: *pictures.Place
     var h = pic.height - o.y
     if o.w != 0 && o.w < w { w = o.w }
     if o.h != 0 && o.h < h { h = o.h }
+    let cw = g.cw
+    let ch = g.ch
+    if w <= 0 || h <= 0 || cw <= 0 || ch <= 0 { return false }
     p.src = ui.rect(o.x, o.y, w, h)
     p.id = o.placement
-    p.cw = g.cw
-    p.ch = g.ch
+    p.cw = cw
+    p.ch = ch
     let x = if g.page.wrap && !o.stationary { 0 } else { g.page.x }
-    let available = (g.cols - x) * g.cw
+    let available = (g.cols - x) * cw
     var lines = g.rows
     if o.stationary || g.page.y > g.lower { lines = g.rows - g.page.y }
     else if g.page.y < g.upper { lines = g.upper - g.page.y }
     else { lines = g.lower - g.upper + 1 }
-    var width = pixels(o.width, g.cw, g.cols)
-    var height = pixels(o.height, g.ch, g.rows)
+    var width = pixels(o.width, cw, g.cols)
+    var height = pixels(o.height, ch, g.rows)
     if width == 0 && height == 0 {
         width = w
         height = h
@@ -69,17 +72,17 @@ fn layout(g: *Grid, pic: *pictures.Picture, o: *wire.Options, p: *pictures.Place
     } else if width == 0 { width = (w * height + h - 1) / h }
     else if height == 0 { height = (h * width + w - 1) / w }
     width = clamp(width, 1, available)
-    height = clamp(height, 1, lines * g.ch)
-    p.cols = (width + g.cw - 1) / g.cw
-    p.rows = (height + g.ch - 1) / g.ch
+    height = clamp(height, 1, lines * ch)
+    p.cols = (width + cw - 1) / cw
+    p.rows = (height + ch - 1) / ch
     p.centered = o.kitty && o.width.value != 0 && o.height.value != 0
     p.stretch = o.stretch
     if !p.stretch && !p.centered {
         let fit = ui.fit_image(w, h, ui.rect(0, 0, width, height))
         p.width = fit.width
         p.height = fit.height
-        if o.width.value == 0 { p.cols = (fit.width + g.cw - 1) / g.cw }
-        if o.height.value == 0 { p.rows = (fit.height + g.ch - 1) / g.ch }
+        if o.width.value == 0 { p.cols = (fit.width + cw - 1) / cw }
+        if o.height.value == 0 { p.rows = (fit.height + ch - 1) / ch }
     } else {
         p.width = width
         p.height = height

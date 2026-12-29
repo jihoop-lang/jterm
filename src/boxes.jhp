@@ -154,6 +154,7 @@ fn junction(cp: i64) -> Arms {
                      arms(2, 2, 1, 2), arms(2, 1, 2, 2), arms(1, 2, 2, 2), arms(2, 2, 2, 2)]
         return cross[cp - 0x253c]
     }
+    if cp < 0x2574 || cp > 0x257f { return zeroed(Arms) }
     let half = [arms(1, 0, 0, 0), arms(0, 0, 1, 0), arms(0, 1, 0, 0), arms(0, 0, 0, 1),
                 arms(2, 0, 0, 0), arms(0, 0, 2, 0), arms(0, 2, 0, 0), arms(0, 0, 0, 2),
                 arms(1, 2, 0, 0), arms(0, 0, 1, 2), arms(2, 1, 0, 0), arms(0, 0, 2, 1)]

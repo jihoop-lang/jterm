@@ -26,18 +26,26 @@ pub struct Terminal {
     data: *u8, ended: bool, status: i64, final_reads: i64
 }
 
+struct Dimensions { cols: i64, rows: i64 }
+
+fn dimensions(v: *view.View, area: ui.Rect) -> Dimensions {
+    let cw = v.cw
+    let ch = v.ch
+    if cw <= 0 || ch <= 0 { return zeroed(Dimensions) }
+    Dimensions { cols: (area.width - view.PAD_X * 2) / cw, rows: (area.height - view.PAD_Y * 2) / ch }
+}
+
 pub fn resize(app: *Terminal, area: ui.Rect) -> bool {
     app.view.area = area
     let g = &app.grid
     let v = &app.view
-    let cols = (area.width - view.PAD_X * 2) / v.cw
-    let rows = (area.height - view.PAD_Y * 2) / v.ch
+    let size = dimensions(v, area)
     app.dirty = true
-    if cols == g.cols && rows == g.rows && g.cw == v.cw && g.ch == v.ch { return true }
+    if size.cols == g.cols && size.rows == g.rows && g.cw == v.cw && g.ch == v.ch { return true }
     g.cw = v.cw
     g.ch = v.ch
     view.clear_selection(v)
-    grid.resize(g, cols, rows)
+    grid.resize(g, size.cols, size.rows)
     app.ended || pty.resize_pixels(app.session.fd, g.cols, g.rows, g.cols*g.cw, g.rows*g.ch)
 }
 
@@ -266,7 +274,8 @@ pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Re
     app.data = mem.alloc(a, 16384)
     v.area = area
     let g = &app.grid
-    grid.init(g, a, (area.width - 2 * view.PAD_X) / v.cw, (area.height - 2 * view.PAD_Y) / v.ch)
+    let size = dimensions(v, area)
+    grid.init(g, a, size.cols, size.rows)
     g.cw = v.cw
     g.ch = v.ch
     if !pty.start(&app.session, args, entries, g.cols, g.rows) { return 1 }

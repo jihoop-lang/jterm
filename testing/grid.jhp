@@ -29,12 +29,13 @@ pub fn open(d: *way.Display, name: str, size: i64, dma: bool) -> *Grid {
 }
 
 fn last_cell(g: *Grid, image: str, width: i64, height: i64, cols: i64, rows: i64) -> bool {
-    if image.len != width * height * 4 { return false }
+    if image.len < 4 || image.len != width * height * 4 { return false }
     let x = 14 + (cols - 1) * g.cell_width
     let y = 12 + (rows - 1) * g.cell_height
     for row in y..y + g.cell_height {
         for col in x..x + g.cell_width {
             let offset = (row * width + col) * 4
+            if offset < 0 || offset > image.len - 4 { return false }
             if image[offset..offset + 4] != image[..4] { return true }
         }
     }

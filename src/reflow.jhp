@@ -28,6 +28,7 @@ fn picture_point(f: *Flow, x: i64, wrap: bool, right: i64) -> Pen {
 }
 
 fn extent(r: *Row, cols: i64) -> i64 {
+    if cols > WIDTH { return 0 }
     var n = cols
     while n > 0 {
         let c = &r.cells[n - 1]
@@ -46,28 +47,25 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
     var last = old_rows - 1
     while last > p.y && last > p.saved.y && extent(row(p, last), old_cols) == 0 { last -= 1 }
     // A picture occupies hard rows even when the text cells are blank.
-    var i = 0
-    while i < art.count {
-        let image = &art.placements[i]
+    let list = pictures.placements(art)
+    for i in 0..list.len {
+        let image = &list[i]
         if !image.source.alternate {
             image.next_y = image.y + p.history
             last = clamp(image.y + image.rows - 1, last, old_rows - 1)
         }
-        i += 1
     }
     fresh(&f)
     var y = -p.history
     while y <= last {
         var right = 0
-        i = 0
-        while i < art.count {
-            let image = &art.placements[i]
+        for i in 0..list.len {
+            let image = &list[i]
             if !image.source.alternate && image.y <= y && y < image.y + image.rows {
                 if f.x != 0 { next_row(&f, false) }
                 if image.y == y { image.next_y = f.y }
                 if image.x + image.cols > right { right = image.x + image.cols }
             }
-            i += 1
         }
         if y == -p.offset { anchor = f.y }
         if y == 0 { screen = f.y }
@@ -78,13 +76,11 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
             if y == p.saved.y && end < p.saved.x { end = p.saved.x }
         }
         var x = 0
-        while x < end {
+        while x < end && x < WIDTH {
             let cell = &old.cells[x]
             let width = if cell.width == 2 { 2 } else { 1 }
             if f.x + width > cols { next_row(&f, true) }
-            let r = f.lines + (f.y % LINES)
-            r.cells[f.x] = *cell
-            if width == 2 { r.cells[f.x + 1] = old.cells[x + 1] }
+            write_cluster(f.lines + (f.y % LINES), f.x, *cell, BG)
             let here = point(&f)
             f.x += width
             if y == p.y && p.x >= x && p.x < x + width {
@@ -114,11 +110,9 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
     p.top = top % LINES
     let oldest = clamp(f.y + 1 - LINES, 0, f.y)
     p.history = clamp(top - oldest, 0, LINES - rows)
-    i = 0
-    while i < art.count {
-        let image = &art.placements[i]
+    for i in 0..list.len {
+        let image = &list[i]
         if !image.source.alternate { image.y = image.next_y - top }
-        i += 1
     }
     shift_images(art, false, 0, p.history, rows)
     if p.offset > 0 { p.offset = clamp(top - anchor, 0, p.history) }

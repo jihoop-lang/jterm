@@ -12,7 +12,7 @@ fn received(fd: i64, expected: *u8) -> bool {
         let n = os_read(fd, &data[used], 1023 - used)
         if n == -5 || n == 0 { break }
         if n == -4 || n == -11 { continue }
-        if n < 0 { return false }
+        if n < 0 || n > 1023 - used { return false }
         used += n
     }
     used == length(expected) && equal(&data[0], expected)

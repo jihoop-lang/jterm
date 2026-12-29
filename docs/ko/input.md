@@ -45,7 +45,7 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 검색어 안에서 마우스나 **←**, **→**로 이동하세요. **Shift**를 누른 채로
 움직여 선택하거나 **Ctrl+A**로 전체를 선택한 뒤 입력하거나 붙여넣어
 바꿉니다. Backspace는 화면에 보이는 글자 하나를 지웁니다.
-[gui 입력란](https://github.com/jihoop-lang/gui/tree/v1.1.0/widgets)이
+[gui 입력란](https://github.com/jihoop-lang/gui/tree/main/widgets)이
 조합 중인 한글과 붙여넣기 요청을 관리합니다. 검색창을 닫으면 취소한
 조합과 클립보드 응답이 늦게 와도 버립니다.
 

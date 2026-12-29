@@ -9,6 +9,7 @@ import std.text { replace }
 
 fn main(argc: i64, argv: **u8) {
     let ctx = context(argc, argv)
+    defer mem.release(ctx.mem)
     var mode = zeroed(RawMode)
     expect_equal(raw(0, &mode), 0)
     put(1, "\x1b[?1002h\x1b[?1006h")

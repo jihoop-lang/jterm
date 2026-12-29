@@ -17,29 +17,35 @@ pub struct Finder {
 
 pub struct Result { selected: Selection, index: i64, count: i64 }
 
-fn same(query: *u8, part: *Part, data: *u8, n: i64) -> bool {
+fn same(query: *u8, part: Part, data: *u8, n: i64) -> bool {
     n == part.bytes && query[part.start] == data[0] &&
         (n == 1 || equal_bytes(query + part.start, data, n))
+}
+
+fn advance(parts: []Part, matched: i64, query: *u8, data: *u8, n: i64) -> i64 {
+    var k = matched
+    while k >= 0 && k < parts.len {
+        if same(query, parts[k], data, n) { return k + 1 }
+        if k == 0 { break }
+        k = parts[k - 1].prefix
+    }
+    0
 }
 
 // A prefix table avoids rescanning long partial matches. The same fallback
 // after a successful match also finds overlapping occurrences.
 fn prepare(f: *Finder, query: *u8, bytes: i64) -> i64 {
     var i = 0
-    var count = 0
     var k = 0
-    while i < bytes {
+    for count in 0..f.parts.len {
         let glyph = tui.glyph(query + i, bytes - i)
         if !glyph.safe { return 0 }
-        if count > 0 {
-            while k > 0 && !same(query, &f.parts[k], query + i, glyph.bytes) { k = f.parts[k - 1].prefix }
-            if same(query, &f.parts[k], query + i, glyph.bytes) { k += 1 }
-        }
+        k = advance(f.parts[..count], k, query, query + i, glyph.bytes)
         f.parts[count] = Part { start: i, bytes: glyph.bytes, prefix: k }
         i += glyph.bytes
-        count += 1
+        if i == bytes { return count + 1 }
     }
-    count
+    0
 }
 
 fn before(x: i64, y: i64, other_x: i64, other_y: i64) -> bool {
@@ -53,10 +59,12 @@ pub fn locate(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selecti
     var result = zeroed(Result)
     if bytes < 1 || bytes > LIMIT { return result }
     let size = prepare(f, query, bytes)
-    if size == 0 { return result }
+    if size <= 0 || size > LIMIT { return result }
+    let parts = f.parts[..size]
+    let fallback = f.parts[size - 1].prefix
     var wrap = zeroed(Selection)
     var k = 0
-    var slot = 0
+    var slot = -1
     var y = -g.page.history
     while y < g.rows {
         let row = grid.at(g, 0, y)
@@ -70,13 +78,12 @@ pub fn locate(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selecti
             if cell.width == 0 { x += 1; continue }
             let data = if cell.bytes == 0 { " " } else { &cell.text[0] }
             let n = if cell.bytes == 0 { 1 } else { cell.bytes as i64 }
-            while k > 0 && !same(query, &f.parts[k], data, n) { k = f.parts[k - 1].prefix }
-            if same(query, &f.parts[k], data, n) { k += 1 }
-            f.recent[slot] = Position { x, y }
+            k = advance(parts, k, query, data, n)
             slot += 1
-            if slot == size { slot = 0 }
+            if slot >= size { slot = 0 }
+            f.recent[slot] = Position { x, y }
             if k == size {
-                let start = f.recent[slot]
+                let start = if slot < size - 1 { f.recent[slot + 1] } else { f.recent[0] }
                 let hit = Selection { active: true, dragging: false, start_x: start.x, start_y: start.y,
                     end_x: x + cell.width as i64 - 1, end_y: y }
                 result.count += 1
@@ -88,7 +95,7 @@ pub fn locate(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selecti
                     result.selected = hit
                     result.index = result.count
                 }
-                k = f.parts[k - 1].prefix
+                k = fallback
             }
             x += cell.width as i64
         }
