@@ -60,7 +60,10 @@ Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible
 character. The [gui field](https://github.com/jihoop-lang/gui/tree/main/widgets)
 keeps the pending composition and clipboard request with the query.
-Closing Find discards late replies.
+You can press **Enter** immediately after pasting. Find waits for the
+query and counts each navigation key you press while the clipboard
+responds. Editing the query or leaving the window cancels the pending
+search. Closing Find discards late replies.
 
 ![Finding Prompt in the output of grep](@/find.png)
 
