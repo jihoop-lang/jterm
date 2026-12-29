@@ -190,6 +190,10 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 터미널 팔레트는 처음 16개 ANSI 색에 적용하며
 나머지 색상 번호와 직접 지정한 RGB 값은 그대로 표시합니다.
 
+프로그램은 OSC 4로 팔레트의 색을, OSC 10, 11, 12로 각각 기본 글자색,
+배경색, 커서 색을 조회할 수 있습니다. `CSI ? 996 n`으로 테마를 조회하면
+어두운 테마라고 응답합니다. 색을 바꾸는 요청은 무시합니다.
+
 ![bat의 ANSI 구문 색상과 이어진 표 테두리](examples/gallery.png)
 
 기본 크기는 96열 28행이고 최대 512열 256행까지 표시합니다. 기본 화면과
@@ -326,6 +330,7 @@ jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/modified_keys headless/vim_keys
 jihoop -C jterm test headless/images
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
+jihoop -C jterm test grid/theme_queries grid/palette_queries headless/color_queries
 ```
 
 `jihoop -C jterm test wayland/input`은 일반 키 입력과 컴포지터와의 한글

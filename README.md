@@ -193,6 +193,10 @@ as `┌──┐` stays intact when you search for it or copy it.
 The terminal palette affects the first 16 ANSI colors.
 The remaining indexed colors and explicit RGB sequences keep their values.
 
+Programs can query palette entries with OSC 4 and the default text,
+background and cursor colors with OSC 10, 11 and 12. The color scheme
+query `CSI ? 996 n` reports a dark theme. These queries are read-only.
+
 ![ANSI syntax colors and a continuous box border in bat](examples/gallery.png)
 
 The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.
@@ -331,6 +335,7 @@ jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/modified_keys headless/vim_keys
 jihoop -C jterm test headless/images
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
+jihoop -C jterm test grid/theme_queries grid/palette_queries headless/color_queries
 ```
 
 `jihoop -C jterm test wayland/input` checks ordinary key input and Korean

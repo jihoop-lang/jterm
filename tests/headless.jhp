@@ -45,6 +45,23 @@ pub fn test_images(ctx: *Context) {
     way.close(d)
 }
 
+// Receive theme reports before a cursor-position boundary and keep the next keystroke separate.
+pub fn test_color_queries(ctx: *Context) {
+    let d = session(ctx)
+    let expected: str = "\x1b]11;rgb:1919/1919/1818\x07\x1b]4;196;rgb:ffff/0000/0000\x1b\\\x1b[?997;1n\x1b[1;3R"
+    let reader: str = `set -e
+stty raw -echo
+printf 'ok\033[37;44m\033]11;?\007\033]4;196;?\033\\\033[?996n\033[6n'
+dd bs=1 count="$1" status=none of=reports
+dd bs=1 count=1 status=none of=key`
+    let w = term.open(d, ["sh", "-c", reader, "colors", format(ctx.mem, f"{expected.len}")])
+    term.wait_file("reports", expected)
+    way.type_text(w, "!")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "key"), "!")
+}
+
 // Pass Shift+Space through to jsh, recall history, resize, interrupt and build.
 pub fn test_shell(ctx: *Context) {
     let d = session(ctx)
