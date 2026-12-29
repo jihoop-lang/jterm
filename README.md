@@ -117,6 +117,11 @@ layout-aware keys still work.
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
 
+Programs that track the mouse receive both horizontal and vertical wheel
+events. When you drag with several buttons held, motion follows the most
+recent button still down. When the window loses focus, jterm reports a
+release for each held button it sent to the program.
+
 The clipboard accepts up to 256 KiB of UTF-8 text per transfer.
 Control bytes are filtered and bracketed paste is used when requested by
 the application. Pasting line breaks into a shell can run commands.

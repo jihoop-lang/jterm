@@ -103,6 +103,9 @@ pub fn paste(out: *Buffer, data: *u8, bytes: i64, bracketed: bool) {
     if bracketed { append_string(out, "\x1b[201~") }
 }
 
+// Legacy mouse coordinates occupy one byte with a 33-byte offset.
+pub const LEGACY_MAX = 222
+
 pub fn mouse(out: *Buffer, sgr: bool, button: i64, x: i64, y: i64, release: bool, mods: i64) {
     var bits = 0
     if (mods & ui.SHIFT) != 0 { bits += 4 }
@@ -116,7 +119,7 @@ pub fn mouse(out: *Buffer, sgr: bool, button: i64, x: i64, y: i64, release: bool
         push(out, ';')
         append_int(out, y + 1)
         push(out, if release { 109 } else { 77 })
-    } else if x < 223 && y < 223 {
+    } else if x <= LEGACY_MAX && y <= LEGACY_MAX {
         append_string(out, "\x1b[M")
         push(out, (if release { 3 } else { button }) + bits + 32)
         push(out, x + 33)

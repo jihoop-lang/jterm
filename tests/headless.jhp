@@ -136,13 +136,25 @@ echo "echo from clipboard $(cat received) >pasted"; echo ok >printed; exec cat`]
     way.close(d)
 }
 
-// Send SGR drag, wheel and modified buttons while keeping Shift-selection local.
-pub fn test_mouse(ctx: *Context) {
+fn mouse_window(ctx: *Context) -> *way.Window {
     let reader = format(ctx.mem, f"{ctx.tmp}/reader")
     jihoop(ctx, ["build", "--offline", ctx.opt, "testing/mouse-reader.jhp", "-o", reader])
     let d = session(ctx)
     let w = term.open(d, [reader])
     term.wait_nonempty("ready")
+    w
+}
+
+fn recorded(ctx: *Context, w: *way.Window) -> str {
+    way.type_text(w, "!")
+    expect_equal(way.wait(w.app), 0)
+    way.close(w.display)
+    read(ctx, "events")
+}
+
+// Send SGR drag, wheel and modified buttons while keeping Shift-selection local.
+pub fn test_mouse(ctx: *Context) {
+    let w = mouse_window(ctx)
     way.motion(w, 36, 40)
     way.click_button(w, "middle")
     way.key_down(w, "Ctrl")
@@ -153,10 +165,88 @@ pub fn test_mouse(ctx: *Context) {
     way.key_down(w, "Shift")
     way.drag(w, 46, 18, 96, 18, 1)
     way.key_up(w, "Shift")
-    way.type_text(w, "!")
-    expect_equal(way.wait(w.app), 0)
-    way.close(d)
-    expect_equal(read(ctx, "events"), "ESC[<1;3;2MESC[<1;3;2mESC[<18;3;2MESC[<18;3;2mESC[<0;1;1MESC[<32;4;1MESC[<0;4;1mESC[<64;4;1M!")
+    expect_equal(recorded(ctx, w), "ESC[<1;3;2MESC[<1;3;2mESC[<18;3;2MESC[<18;3;2mESC[<0;1;1MESC[<32;4;1MESC[<0;4;1mESC[<64;4;1M!")
+}
+
+// Report each release and resume the previous drag while its button remains held.
+pub fn test_mouse_buttons(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 16, 17)
+    way.button(w, "left", true)
+    way.button(w, "right", true)
+    way.motion(w, 36, 17)
+    way.button(w, "left", false)
+    way.motion(w, 46, 17)
+    way.button(w, "middle", true)
+    way.motion(w, 56, 40)
+    way.button(w, "middle", false)
+    way.motion(w, 66, 40)
+    way.button(w, "right", false)
+    way.motion(w, 76, 40)
+    expect_equal(recorded(ctx, w), "ESC[<0;1;1MESC[<2;1;1MESC[<34;3;1MESC[<0;3;1mESC[<34;4;1MESC[<1;4;1MESC[<33;5;2MESC[<1;5;2mESC[<34;6;2MESC[<2;6;2m!")
+}
+
+// Shift-selection can overlap a reported right drag without consuming its release.
+pub fn test_mouse_selection(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 16, 17)
+    way.button(w, "right", true)
+    way.key_down(w, "Shift")
+    way.drag(w, 16, 17, 46, 17, 1)
+    way.key_up(w, "Shift")
+    way.motion(w, 56, 17)
+    way.button(w, "right", false)
+    expect_equal(recorded(ctx, w), "ESC[<2;1;1MESC[<34;5;1MESC[<2;5;1m!")
+}
+
+// Accumulate horizontal and vertical wheel fractions independently and preserve Ctrl.
+pub fn test_mouse_wheel(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 36, 40)
+    way.scroll(w, 0, -4)
+    way.scroll(w, -6, 0)
+    way.scroll(w, 0, -6)
+    way.scroll(w, -4, 0)
+    way.key_down(w, "Ctrl")
+    way.scroll(w, 0, 10)
+    way.key_up(w, "Ctrl")
+    way.key_down(w, "Shift")
+    way.scroll(w, 0, -10)
+    way.scroll(w, -6, 0)
+    way.key_up(w, "Shift")
+    way.scroll(w, -4, 0)
+    expect_equal(recorded(ctx, w), "ESC[<66;3;2MESC[<64;3;2MESC[<83;3;2M!")
+}
+
+// Closing Find while another button is held still completes that drag in the PTY.
+pub fn test_mouse_find(ctx: *Context) {
+    let w = mouse_window(ctx)
+    let size = way.info(w)
+    let y = size.height - 20
+    way.motion(w, 36, 40)
+    way.button(w, "right", true)
+    way.key(w, "Ctrl+Shift+f")
+    way.wait_pixels(w, fn img => px.at(img, size.width, 0, y) == design.PANEL)
+    way.motion(w, size.width - 22, y)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, size.width, 0, y) != design.PANEL)
+    way.motion(w, 56, 40)
+    way.button(w, "right", false)
+    expect_equal(recorded(ctx, w), "ESC[<2;3;2MESC[<34;5;2MESC[<2;5;2m!")
+}
+
+// Losing focus closes a reported drag once at its last position.
+pub fn test_mouse_focus(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 36, 40)
+    way.button(w, "left", true)
+    way.button(w, "right", true)
+    way.blur(w)
+    way.focus(w)
+    way.motion(w, 66, 40)
+    way.button(w, "right", false)
+    way.button(w, "left", false)
+    expect_equal(recorded(ctx, w), "ESC[<0;3;2MESC[<2;3;2MESC[<2;3;2mESC[<0;3;2m!")
 }
 
 fn windows(ctx: *Context, socket: str) -> str {
