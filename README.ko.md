@@ -159,6 +159,16 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 집합을 지정하고 Shift Out과 Shift In으로 두 집합을 오갈 수 있습니다.
 `┌──┐` 같은 테두리는 표시된 그대로 검색하거나 복사할 수 있습니다.
 
+프로그램은 `ESC 7`과 `ESC 8`, `CSI s`와 `CSI u` 또는 모드 1048로 커서를
+저장하고 복원할 수 있습니다. 기본 화면과 대체 화면은 커서 위치, 글자 속성,
+문자 집합, 원점 모드를 각각 기억합니다. 스크롤 영역을 기준으로 커서를
+저장한 뒤 영역의 경계를 옮기면 새 영역 안으로 커서 위치를 조정해 복원합니다.
+
+화면을 전환해도 현재 커서 위치와 스크롤 영역을 유지합니다. 모드 47은 두
+화면의 글자를 그대로 두고, 모드 1047은 대체 화면을 나올 때 해당 화면을
+지웁니다. 모드 1049는 대체 화면에 들어갈 때 커서를 저장하고 대체 화면을
+지운 뒤, 나올 때 커서를 복원합니다.
+
 터미널 팔레트는 처음 16개 ANSI 색에 적용하며
 나머지 색상 번호와 직접 지정한 RGB 값은 그대로 표시합니다.
 
@@ -281,6 +291,7 @@ jihoop -C jsh build
 jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/images
+jihoop -C jterm test grid/saved_origin grid/page_cursor headless/cursor_context
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```
 
