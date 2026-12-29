@@ -96,6 +96,21 @@ modes add `?` before the number.
 | 47, 1047, 1049 | Alternate screen active |
 | 1000, 1002, 1003 | Mouse reporting on press and release, on drag, or on all motion |
 | 1004, 1006, 2004 | Focus events, SGR mouse encoding, bracketed paste |
+| 2026 | Synchronized output |
+
+## Show a complete frame
+
+Applications can group a redraw between `CSI ? 2026 h` and `CSI ? 2026 l`.
+jterm keeps the previous frame visible while it reads the new text and
+images. Keyboard input, composition and terminal queries still work.
+If the closing sequence never arrives, jterm shows the new frame after
+one second.
+
+Use `CSI ? 2026 $ p` to check support. The reply ends in `1 $ y` during
+a redraw or `2 $ y` between redraws. Repeating the opening sequence
+keeps the original deadline. Resizing the grid, resetting the terminal
+or reaching the end of the PTY also ends the update. jterm can show a
+frame early to keep both sets of images within its 64 MiB budget.
 
 ## Grid and scrollback
 

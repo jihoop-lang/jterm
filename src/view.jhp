@@ -387,7 +387,7 @@ fn cells(w: *ui.Window, v: *View, g: *grid.Grid, mode: Mode) -> bool {
 // pointer hit testing, the grid, the scrollbar and the IME rectangle.
 fn render(w: *ui.Window, v: *View, g: *grid.Grid, mode: Mode) -> bool {
     if !ui.clip(w, v.area) { return false }
-    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g, mode)
+    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, grid.viewport(g), mode)
     ui.unclip(w) && ok
 }
 

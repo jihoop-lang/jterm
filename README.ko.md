@@ -188,6 +188,11 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 `CSI ? 2004 ; 2 $ y`로 응답합니다. 공백은 바이트를 구분하기 위한 표기입니다.
 조회만으로 모드가 바뀌지는 않습니다.
 
+프로그램은 `CSI ? 2026 h`와 `CSI ? 2026 l` 사이에 출력한 내용을 한 번에
+표시할 수 있습니다. jterm이 새 글자와 이미지를 읽는 동안에는 이전 화면이
+보이고, 키 입력과 한글 조합, 터미널 모드 조회는 계속 작동합니다. 종료
+시퀀스가 오지 않으면 1초 뒤에 새 화면을 표시합니다.
+
 테두리 문자, 블록, 점자 패턴은 글자 칸에 맞춰 그립니다. 글자 크기를 바꿔도
 이웃한 칸의 선이 이어집니다. 프로그램은 G0이나 G1에 DEC 선 그리기 문자
 집합을 지정하고 Shift Out과 Shift In으로 두 집합을 오갈 수 있습니다.
@@ -345,6 +350,8 @@ jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/modified_keys headless/vim_keys
 jihoop -C jterm test grid/mode_queries grid/mode_aliases grid/mode_limits headless/mode_queries
+jihoop -C jterm test grid/synchronized_output render/sync_images
+jihoop -C jterm test headless/synchronized_output headless/sync_timeout
 jihoop -C jterm test headless/images
 jihoop -C jterm test grid/saved_origin grid/page_cursor headless/cursor_context
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit

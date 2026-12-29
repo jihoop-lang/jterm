@@ -198,6 +198,56 @@ dd bs=1 count=4 status=none of=normal`
     expect_equal(read(ctx, "normal"), "\x1b[Ax")
 }
 
+// Keep the old frame through a multi-read redraw, a mode query and a local IME repaint.
+pub fn test_synchronized_output(ctx: *Context) {
+    let d = session(ctx)
+    let held: str = "\x1b[?2026;1$y\x1b[1;1R"
+    let reader: str = `set -e
+stty raw -echo
+printf '\033[48;2;35;102;164m\033[2J'
+dd bs=1 count=1 status=none of=start
+printf '\033[?2026h\033[48;2;234;30;60m\033[2J'
+dd if=/dev/zero bs=32768 count=1 status=none
+printf '\033[?2026$p\033[6n'
+dd bs=1 count="$1" status=none of=held
+dd bs=1 count=3 status=none of=commit
+printf '\033[48;2;34;102;51m\033[2J\033[?2026l'
+dd bs=1 count=1 status=none of=done`
+    let w = term.open(d, ["sh", "-c", reader, "batch", format(ctx.mem, f"{held.len}")])
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.at(img, width, 100, 20) == 0x2366a4)
+    way.type_text(w, "x")
+    term.wait_file("held", held)
+    let frame = way.info(w).frame
+    way.text(w, "", "하", 3, 3)
+    way.wait_pixels_after(w, frame, 3000, fn img => px.at(img, width, 100, 20) == 0x2366a4)
+    way.text(w, "한", "", -1, -1)
+    way.wait_pixels(w, fn img => px.at(img, width, 100, 20) == 0x226633)
+    way.type_text(w, "y")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "commit"), "한")
+}
+
+// A program that omits the closing sequence must not leave a quiet PTY frozen.
+pub fn test_sync_timeout(ctx: *Context) {
+    let d = session(ctx)
+    let reset: str = "\x1b[?2026;2$y"
+    let reader: str = `set -e
+stty raw -echo
+printf '\033[?2026h\033[48;2;35;102;164m\033[2J'
+dd bs=1 count=1 status=none of=key
+printf '\033[?2026$p'
+dd bs=1 count="$1" status=none of=mode`
+    let w = term.open(d, ["sh", "-c", reader, "timeout", format(ctx.mem, f"{reset.len}")])
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.at(img, width, 100, 20) == 0x2366a4)
+    way.type_text(w, "x")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "mode"), reset)
+}
+
 // Bind Ctrl+I and Tab separately in Vim, then type and save mixed input.
 pub fn test_vim_keys(ctx: *Context) {
     let d = session(ctx)

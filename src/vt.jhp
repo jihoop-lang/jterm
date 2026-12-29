@@ -158,6 +158,7 @@ fn mode(g: *Grid, v: i64, on: bool) {
     if v == 1004 { g.focus = on }
     if v == 1006 { g.sgr_mouse = on }
     if v == 2004 { g.bracketed = on }
+    if v == 2026 { if on { hold_frame(g) } else { show_frame(g) } }
 }
 
 // DECRPM uses 0 for an unknown mode, 1 for set and 2 for reset.
@@ -176,6 +177,7 @@ fn mode_status(g: *Grid, v: i64) -> i64 {
         else if v == 1004 { g.focus }
         else if v == 1006 { g.sgr_mouse }
         else if v == 2004 { g.bracketed }
+        else if v == 2026 { g.sync_until != 0 }
         else { return 0 }
     if active { 1 } else { 2 }
 }

@@ -4,6 +4,7 @@ import std.text { split }
 import tui
 import gui as ui
 import gui.design as d
+import libjihoop.linux { os_millis }
 import "transfer.jhp" as wire
 import "pictures.jhp" as pictures
 
@@ -53,6 +54,7 @@ pub struct Grid {
     has_number: bool, overflow: bool
     bytes: [4]u8, used: i64, reply: *mem.Buffer
     art: *pictures.Store, transfer: wire.Transfer, cw: i64, ch: i64
+    sync_until: i64, private frame: *Grid
 }
 
 pub fn clamp(value: i64, low: i64, high: i64) -> i64 {
@@ -134,7 +136,42 @@ fn advance(p: *Page, count: i64, rows: i64) {
     if p.offset > 0 { p.offset = clamp(p.offset + count, 0, p.history) }
 }
 
+// DEC mode 2026 delays presentation. Keep parsing PTY input and answering
+// queries against the live grid. The reflow buffer is idle until resize,
+// so a frame needs only the visible rows and the old image placements.
+fn hold_frame(g: *Grid) {
+    if g.sync_until != 0 { return }
+    let f = g.frame
+    f.cols = g.cols
+    f.rows = g.rows
+    f.alternate = g.alternate
+    f.hidden = g.hidden
+    f.cursor = g.cursor
+    f.page = g.page
+    f.page.lines = g.spare
+    for y in 0..g.rows {
+        let source = y - g.page.offset
+        copy_row(g, row(&f.page, source), row(&g.page, source))
+    }
+    pictures.hold(g.art, f.art)
+    // Repeated set requests cannot extend an unfinished batch forever.
+    g.sync_until = os_millis() + 1000
+}
+
+pub fn show_frame(g: *Grid) {
+    if g.sync_until == 0 { return }
+    g.sync_until = 0
+    pictures.resume(g.art)
+}
+
+// Only the renderer needs the saved viewport. Scrollback, incoming
+// input and control sequences continue to use the live page.
+pub fn viewport(g: *Grid) -> *Grid {
+    if g.sync_until == 0 { g } else { g.frame }
+}
+
 pub fn finish_input(g: *Grid) {
+    show_frame(g)
     wire.reset(&g.transfer)
     g.mode = 0
     g.used = 0
@@ -198,6 +235,7 @@ pub fn resize(g: *Grid, columns: i64, lines: i64) {
     let cols = clamp(columns, 2, WIDTH)
     let rows = clamp(lines, 1, HEIGHT)
     if cols == g.cols && rows == g.rows { return }
+    show_frame(g)
     size_page(&g.page, g, cols, rows, !g.alternate)
     size_page(&g.other, g, cols, rows, g.alternate)
     g.cols = cols
@@ -238,6 +276,8 @@ pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
     g.other.capacity = HEIGHT
     g.reply = mem.buffer(a)
     g.art = mem.alloc_one(pictures.Store, a)
+    g.frame = mem.alloc_one(Grid, a)
+    g.frame.art = mem.alloc_one(pictures.Store, a)
     g.cw = 10
     g.ch = 23
     resize(g, cols, rows)
@@ -292,8 +332,10 @@ fn switch_page(g: *Grid, on: bool, mode: i64) {
 }
 
 fn move_row(g: *Grid, dst: i64, src: i64) {
-    let r = row(&g.page, dst)
-    let from = row(&g.page, src)
+    copy_row(g, row(&g.page, dst), row(&g.page, src))
+}
+
+fn copy_row(g: *Grid, r: *Row, from: *Row) {
     mem.copy_array(Cell, &r.cells[0], &from.cells[0], g.cols)
     r.ending = from.ending
     r.wrap_at = from.wrap_at
@@ -483,7 +525,7 @@ pub fn feed(g: *Grid, data: *u8, n: i64) -> bool {
     var changed = false
     while i < n {
         consume(g, data[i])
-        if g.mode == 0 { changed = true }
+        if g.mode == 0 && g.sync_until == 0 { changed = true }
         i += 1
     }
     changed

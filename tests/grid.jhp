@@ -429,6 +429,60 @@ pub fn test_mode_aliases(ctx: *Context) {
     expect(equal(mem.as_c_string(g.reply), "\x1b[?1000;1$y\x1b[?1000;2$y\x1b[?1002;1$y\x1b[?1002;2$y\x1b[?1003;1$y\x1b[?1006;1$y"))
 }
 
+// A batch can span PTY reads. Input modes and device replies stay live throughout.
+pub fn test_synchronized_output(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 9, 3)
+    send(&g, "old\x1b[?2026$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2026;2$y"))
+    g.reply.len = 0
+    let batch: *u8 = "\x1b[?2026h\r한\x1b[?1;2026h\x1b[?2026$p\x1b[6n"
+    for i in 0..length(batch) { expect(!feed(&g, batch + i, 1)) }
+    expect(g.app_keys && has(&g, 0, 0, "한"))
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2026;1$y\x1b[1;3R"))
+    g.reply.len = 0
+    let finish: *u8 = "글\x1b[?2026l\x1b[?2026$p"
+    expect(feed(&g, finish, length(finish)))
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2026;2$y"))
+    expect(has(&g, 2, 0, "글"))
+}
+
+// A close and the next open may arrive in one read. Reflow, reset and EOF publish pending text.
+pub fn test_sync_lifetime(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 3)
+    let first: *u8 = "A\x1b[?2026h\rB"
+    expect(feed(&g, first, length(first)))
+    expect(has(viewport(&g), 0, 0, "A"))
+    let deadline = g.sync_until
+    send(&g, "\x1b[?2026h")
+    expect(g.sync_until == deadline && has(viewport(&g), 0, 0, "A"))
+    let second: *u8 = "\x1b[?2026l\x1b[?2026h\rC"
+    expect(feed(&g, second, length(second)))
+    expect(has(viewport(&g), 0, 0, "B") && has(&g, 0, 0, "C"))
+    resize(&g, 4, 3)
+    expect(g.sync_until == 0 && has(viewport(&g), 0, 0, "C"))
+    send(&g, "\x1b[?2026h\x1b[?1049h\x1b[H한\x1bc")
+    expect(g.sync_until == 0 && !g.alternate && has(viewport(&g), 0, 0, ""))
+    send(&g, "\x1b[?2026h한\x1b[?202")
+    finish_input(&g)
+    expect(g.sync_until == 0 && g.mode == 0 && has(viewport(&g), 0, 0, "한"))
+}
+
+// A saved viewport follows the ring offset at the start of the batch, including scrollback.
+pub fn test_sync_scrollback(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 6, 3)
+    send(&g, "A\r\nB\r\nC\r\nD")
+    g.page.offset = 1
+    send(&g, "\x1b[?2026h\r\nE\r\nF\x1b[?1049h\x1b[Hx")
+    let shown = viewport(&g)
+    expect(!shown.alternate && shown.page.offset == 1)
+    expect(has(shown, 0, -1, "A") && has(shown, 0, 0, "B") && has(shown, 0, 1, "C"))
+    send(&g, "\x1b[?2026l")
+    expect(viewport(&g).alternate && has(viewport(&g), 0, 0, "x"))
+}
+
 // Distinguish unknown modes from malformed queries and never return half a reply.
 pub fn test_mode_limits(ctx: *Context) {
     var g = zeroed(Grid)
