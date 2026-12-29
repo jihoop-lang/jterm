@@ -42,6 +42,19 @@ pub fn test_input(ctx: *Context) {
     expect_equal(str(view(t.queue)), "earlier\x1b[200~a\rb\t[201~c\x1b[201~한글\x1b[1;5D\r!")
 }
 
+// Use the key mode active at each stroke, even if the peer changes it before the clipboard replies.
+pub fn test_modified_keys(ctx: *Context) {
+    let t = pending(ctx.mem)
+    t.grid.bracketed = true
+    t.grid.modify_keys = 2
+    term.event(t, ui.Stroke('i', ui.CTRL))
+    t.grid.modify_keys = 0
+    term.event(t, ui.Stroke('i', ui.CTRL))
+    expect_equal(t.queue.len, 0)
+    term.event(t, ui.Clipboard("x", 1))
+    expect_equal(str(view(t.queue)), "\x1b[200~x\x1b[201~\x1b[27;5;105~\t")
+}
+
 // Preserve mouse reporting and alternate-screen wheel keys behind a paste.
 pub fn test_mouse(ctx: *Context) {
     let t = pending(ctx.mem)
