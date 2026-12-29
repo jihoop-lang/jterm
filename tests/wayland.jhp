@@ -65,6 +65,26 @@ exec dd bs=1 count=3 status=none of=result`])
     way.close(d)
 }
 
+// Copy a screen-style border from the PTY as box drawing text beside a label.
+pub fn test_shift_graphics(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", `printf '\033(B\033)0\016lqqk\017 quit\n'
+exec dd bs=1 count=3 status=none of=result`])
+    term.wait_file("result", "")
+    let width = way.info(w).width
+    way.motion(w, 30, 20)
+    for i in 0..3 { way.click(w) }
+    way.wait_pixels(w, fn img => px.at(img, width, 15, 13) == design.SELECTION)
+    way.key(w, "Ctrl+Shift+c")
+    way.sync(w)
+    expect_equal(way.clipboard_get(d), "┌──┐ quit")
+    term.line(w, "ok")
+    expect_equal(way.wait(w.app), 0)
+    expect_equal(read(ctx, "result"), "ok\n")
+    way.close(d)
+}
+
 // Reveal the gutter on hover, drag to the oldest line, then restore the live screen.
 pub fn test_scrollbar(ctx: *Context) {
     headless(ctx, false)

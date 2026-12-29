@@ -62,7 +62,11 @@ The primary screen rewraps on resize. The application receives the new
 PTY dimensions.
 
 Box drawings, blocks and Braille use cell geometry so adjacent lines meet
-at each zoom level. The terminal palette affects the first 16 ANSI colors.
+at each zoom level. Programs can select DEC line drawing in either G0
+or G1 and switch between them with Shift Out and Shift In. A border such
+as `┌──┐` stays intact when you search for it or copy it.
+
+The terminal palette affects the first 16 ANSI colors.
 The remaining indexed colors and explicit RGB sequences keep their values.
 
 ![ANSI syntax colors and a continuous box border in bat](@/gallery.png)
