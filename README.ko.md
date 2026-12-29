@@ -268,8 +268,11 @@ jihoop -C jterm test images render/images cli/imgcat
 [선택 검사](tests/optional.jhp) 중 `headless`와 `wayland`는 이웃한
 `../jway`의 `automation.jhp`, Vulkan, 터미널 글꼴과 키맵을 사용합니다.
 테스트가 전용 Wayland 컴포지터를 빌드하며 검사마다 홈 디렉터리와 화면 소켓,
-입력 채널이 분리됩니다. `programs`는 tui 갤러리와 Jihoop REPL, Vim을
-차례로 실행합니다. 일부 항목은 Bash와 tmux도 사용합니다.
+입력 채널이 분리됩니다. `programs`는 tui 갤러리에서 선택한 색이 바뀌는지,
+Jihoop REPL에서 계산이 되는지, Vim에서 파일을 저장할 수 있는지 확인합니다.
+`shell`은 Ctrl+C가 포그라운드 작업에 전달되는지 검사합니다. 두 항목은
+Linux에서 `/proc`에 자식 프로세스 목록을 제공하지 않아도 실행할 수 있습니다.
+일부 항목은 Bash와 tmux도 사용합니다.
 `shell`과 `programs`를 확인하려면 먼저 이웃한 프로그램을 빌드하세요.
 
 ```sh
