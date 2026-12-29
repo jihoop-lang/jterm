@@ -149,7 +149,9 @@ pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
         ui.Focus(_) => { if p.active { pointer(p, t, e) } }
         ui.Click(_, _) => { if p.active { pointer(p, t, e); return true } }
         ui.Release(_, _) => {
-            if p.active && t.pressed == 0 { pointer(p, t, e); return true }
+            // Complete local clicks even while a secondary button belongs
+            // to the child. It may also be waiting for a primary release.
+            if p.active { pointer(p, t, e); return t.pressed == 0 }
         }
         ui.MouseButton(_, down, _, _) => { return p.active && (down || t.pressed == 0) }
         ui.Motion(_, _) => { if p.active { pointer(p, t, e); return true } }

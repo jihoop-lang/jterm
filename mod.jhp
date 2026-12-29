@@ -26,6 +26,7 @@ pub struct Terminal {
     after_paste: mem.Buffer, paste_deadline: i64, discard_paste: bool
     size: i64, scroll: i64, pressed: i64, dirty: bool
     data: *u8, ended: bool, status: i64, final_reads: i64
+    private buttons: [3]i64, private horizontal: i64, private wheel_reported: bool
 }
 
 struct Dimensions { cols: i64, rows: i64 }
@@ -149,28 +150,80 @@ fn key(app: *Terminal, code: i64, mods: i64) -> bool {
 
 fn mouse(app: *Terminal, button: i64, release: bool) {
     let v = &app.view
-    keys.mouse(input(app), app.grid.sgr_mouse, button, v.mouse_x, v.mouse_y, release, ui.modifiers(app.window))
+    // A legacy drag crossing the last encodable cell still needs its release.
+    let clip = release && !app.grid.sgr_mouse
+    let x = if clip { grid.clamp(v.mouse_x, 0, keys.LEGACY_MAX) } else { v.mouse_x }
+    let y = if clip { grid.clamp(v.mouse_y, 0, keys.LEGACY_MAX) } else { v.mouse_y }
+    keys.mouse(input(app), app.grid.sgr_mouse, button, x, y, release, ui.modifiers(app.window))
 }
 
 fn reporting(app: *Terminal) -> bool {
     !app.ended && app.grid.mouse != 0 && (ui.modifiers(app.window) & ui.SHIFT) == 0
 }
 
-fn wheel(app: *Terminal, dy: i64) {
+// Canvas sends the primary button separately. Keep all three in press
+// order so releasing the newest one resumes any preceding drag.
+fn press(app: *Terminal, button: i64) {
+    if button < 1 || button > 3 { return }
+    if !app.grid.sgr_mouse && (app.view.mouse_x > keys.LEGACY_MAX || app.view.mouse_y > keys.LEGACY_MAX) { return }
+    for held in app.buttons { if held == button { return } }
+    app.buttons = [button, app.buttons[0], app.buttons[1]]
+    app.pressed = button
+    mouse(app, button - 1, false)
+}
+
+fn release_button(app: *Terminal, button: i64) -> bool {
+    if button < 1 || button > 3 { return false }
+    var found = false
+    for i in 0..app.buttons.len {
+        if app.buttons[i] == button { found = true }
+        if found { app.buttons[i] = if i + 1 < app.buttons.len { app.buttons[i + 1] } else { 0 } }
+    }
+    if !found { return false }
+    app.pressed = app.buttons[0]
+    if app.grid.mouse != 0 { mouse(app, button - 1, true) }
+    true
+}
+
+fn wheel_steps(total: *i64, delta: i64) -> i64 {
+    *total = grid.clamp(*total + delta, -25600, 25600)
+    let steps = *total / 2560
+    *total = *total % 2560
+    steps
+}
+
+fn wheel(app: *Terminal, dx: i64, dy: i64) {
     let g = &app.grid
-    app.scroll = grid.clamp(app.scroll + dy, -25600, 25600)
-    while app.scroll >= 2560 || app.scroll <= -2560 {
-        let up = app.scroll < 0
-        app.scroll += if up { 2560 } else { -2560 }
+    // Never complete a partial local scroll with a program's wheel input.
+    if app.wheel_reported != reporting(app) {
+        app.wheel_reported = reporting(app)
+        app.scroll = 0
+        app.horizontal = 0
+    }
+    var vertical = wheel_steps(&app.scroll, dy)
+    while vertical != 0 {
+        let up = vertical < 0
+        vertical += if up { 1 } else { -1 }
         if reporting(app) { mouse(app, if up { 64 } else { 65 }, false) }
         else if g.alternate { keys.stroke(input(app), if up { ui.UP } else { ui.DOWN }, 0, g.app_keys) }
         else { scroll(app, if up { 3 } else { -3 }) }
+    }
+    if !app.wheel_reported { return }
+    var horizontal = wheel_steps(&app.horizontal, dx)
+    while horizontal != 0 {
+        let left = horizontal < 0
+        horizontal += if left { 1 } else { -1 }
+        mouse(app, if left { 66 } else { 67 }, false)
     }
 }
 
 fn handle(app: *Terminal, e: ui.Event) -> bool {
     let v = &app.view
     let g = &app.grid
+    if app.pressed != 0 && g.mouse == 0 {
+        app.pressed = 0
+        app.buttons = zeroed([3]i64)
+    }
     if view.scroll_pointer(v, g, e, app.pressed == 0 && !reporting(app), &app.dirty) { return true }
     match e {
         ui.Stroke(code, mods) => { return key(app, code, mods) }
@@ -193,6 +246,10 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
             if !focused {
                 cancel_paste(app)
                 app.pressed = 0
+                for button in app.buttons { if button != 0 { mouse(app, button - 1, true) } }
+                app.buttons = zeroed([3]i64)
+                app.scroll = 0
+                app.horizontal = 0
                 view.stop_drag(v)
                 view.preedit(v, null, 0, 0, 0)
             }
@@ -200,21 +257,16 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
             v.focused = focused
             app.dirty = true
         }
-        ui.Scroll(_, dy) => { wheel(app, dy) }
+        ui.Scroll(dx, dy) => { wheel(app, dx, dy) }
         ui.Click(x, y) => {
             view.position(v, g, x, y)
-            if reporting(app) { app.pressed = 1; mouse(app, 0, false) }
+            if reporting(app) { press(app, 1) }
             else { view.start_selection(v, g, os_millis()); app.dirty = true }
         }
         ui.MouseButton(button, down, x, y) => {
             view.position(v, g, x, y)
-            if down && reporting(app) {
-                app.pressed = button
-                mouse(app, button - 1, false)
-            } else if !down && app.pressed == button {
-                if g.mouse != 0 { mouse(app, button - 1, true) }
-                app.pressed = 0
-            }
+            if down && reporting(app) { press(app, button) }
+            else { release_button(app, button); }
         }
         ui.Motion(x, y) => {
             let old_x = v.mouse_x
@@ -228,13 +280,11 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
         }
         ui.Release(x, y) => {
             view.position(v, g, x, y)
-            if g.mouse != 0 && app.pressed == 1 { mouse(app, 0, true) }
-            else if v.selected.dragging {
+            if !release_button(app, 1) && v.selected.dragging {
                 view.drag(v, g)
                 v.selected.dragging = false
                 app.dirty = true
             }
-            app.pressed = 0
         }
         _ => {}
     }

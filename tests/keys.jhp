@@ -1,4 +1,5 @@
 import gui as ui
+import "../mod.jhp" as term
 import tui
 import "../src/keys.jhp" as keys
 import "../src/view.jhp" as view
@@ -184,6 +185,92 @@ pub fn test_scrollbar() {
     expect(!view.scroll_pointer(&v, &g, ui.Click(262, 51), true, &dirty))
     expect(!dirty && g.page.offset == 0)
     mem.release(a)
+}
+
+fn tracked(a: *mem.Arena) -> *term.Terminal {
+    let t = mem.alloc_one(term.Terminal, a)
+    t.window = mem.alloc_one(ui.Window, a)
+    t.queue = mem.buffer(a)
+    t.view.pending = mem.buffer(a)
+    t.view.cw = 2
+    t.view.ch = 3
+    t.view.area = ui.rect(20, 40, 628, 744)
+    grid.init(&t.grid, a, 300, 240)
+    t.grid.mouse = 1002
+    t.grid.sgr_mouse = true
+    t
+}
+
+fn button(t: *term.Terminal, which: i64, down: bool) {
+    if which != 1 { expect(term.event(t, ui.MouseButton(which, down, 38, 55))) }
+    else if down { expect(term.event(t, ui.Click(38, 55))) }
+    else { expect(term.event(t, ui.Release(38, 55))) }
+}
+
+// In an embedded panel, every release order keeps only the most recent held drag active.
+pub fn test_held_buttons(ctx: *Context) {
+    let t = tracked(ctx.mem)
+    let wanted = mem.buffer(ctx.mem)
+    for order in [[1,2,3], [1,3,2], [2,1,3], [2,3,1], [3,1,2], [3,2,1]] {
+        t.queue.len = 0
+        wanted.len = 0
+        for id in 1..4 {
+            button(t, id, true)
+            button(t, id, true)
+            keys.mouse(wanted, true, id - 1, 2, 1, false, 0)
+        }
+        expect_equal(t.pressed, 3)
+        for i, id in order {
+            button(t, id, false)
+            button(t, id, false)
+            keys.mouse(wanted, true, id - 1, 2, 1, true, 0)
+            var last = 0
+            for j in i + 1..3 { if order[j] > last { last = order[j] } }
+            expect_equal(t.pressed, last)
+        }
+        expect(equal(mem.as_c_string(t.queue), mem.as_c_string(wanted)))
+    }
+}
+
+// A drag ending beyond legacy coordinates still closes, but a missed press stays local.
+pub fn test_legacy_drag(ctx: *Context) {
+    let t = tracked(ctx.mem)
+    t.grid.sgr_mouse = false
+    expect(term.event(t, ui.Click(600, 744)))
+    expect(term.event(t, ui.Motion(38, 55)))
+    expect(term.event(t, ui.Release(38, 55)))
+    expect(t.queue.len == 0 && t.pressed == 0)
+    expect(term.event(t, ui.Click(38, 55)))
+    expect(term.event(t, ui.Motion(600, 744)))
+    expect(term.event(t, ui.Release(600, 744)))
+    let q = t.queue
+    expect(q.len == 12 && q.data[3] == 32 && q.data[4] == 35 && q.data[5] == 34)
+    expect(q.data[9] == 35 && q.data[10] == 255 && q.data[11] == 255)
+    expect(t.pressed == 0)
+}
+
+// Release all held buttons before focus-out, and retire tracking silently when disabled.
+pub fn test_mouse_reset(ctx: *Context) {
+    let t = tracked(ctx.mem)
+    t.grid.focus = true
+    t.view.focused = true
+    button(t, 2, true)
+    button(t, 1, true)
+    t.queue.len = 0
+    expect(term.event(t, ui.Focus(false)))
+    expect(term.event(t, ui.Focus(false)))
+    expect(term.event(t, ui.Focus(true)))
+    button(t, 2, false)
+    button(t, 1, false)
+    expect(equal(mem.as_c_string(t.queue), "\x1b[<0;3;2m\x1b[<1;3;2m\x1b[O\x1b[I"))
+    button(t, 3, true)
+    t.queue.len = 0
+    t.grid.mouse = 0
+    expect(term.event(t, ui.Motion(60, 60)))
+    t.grid.mouse = 1002
+    expect(term.event(t, ui.Motion(40, 55)))
+    button(t, 3, false)
+    expect(t.queue.len == 0 && t.pressed == 0)
 }
 
 // Report one-based SGR positions and enforce the legacy mouse coordinate limit.

@@ -3,7 +3,10 @@ import "images.jhp" { drawing }
 import "graphics.jhp" as graphics
 import "../mod.jhp" as term
 import "../src/find.jhp" as find
+import "../src/grid.jhp" as grid
+import "../src/view.jhp" as view
 import gui as ui
+import gui.design as design
 import std.env
 import std.string { to_c }
 import std.task { Context, getenv, jihoop, unset_env }
@@ -17,6 +20,36 @@ pub fn test_embedded(ctx: *Context) {
     assets(ctx)
     ctx.timeout_ms = 10000
     jihoop(ctx, ["run", "--offline", ctx.opt, "tests/embedded.jhp"])
+}
+
+fn margin(t: *term.Terminal) -> i64 {
+    let w = t.window
+    expect(ui.clear(w, 0) && term.paint(t) && ui.present(w))
+    let p = ui.read_pixels(w) as *u32
+    expect(p != null)
+    p[128 * w.pixels_w + 262] as i64 & 0xffffff
+}
+
+// Show the scrollbar if the pointer reaches a panel before its first scrolling output.
+pub fn test_late_scrollbar(ctx: *Context) {
+    let entries = font_entries(ctx)
+    var w = zeroed(ui.Window)
+    expect(ui.offscreen(&w, 300, 180))
+    defer ui.close(&w)
+    var t = zeroed(term.Terminal)
+    t.window = &w
+    view.use_fonts(&t.view, ctx.mem, term.font_family(&w, entries, 17, null))
+    t.view.area = ui.rect(40, 30, 228, 116)
+    grid.init(&t.grid, ctx.mem, 20, 4)
+    expect(!view.scroll_pointer(&t.view, &t.grid, ui.Click(262, 128), true, &t.dirty))
+    expect(!view.scroll_pointer(&t.view, &t.grid, ui.Motion(262, 128), true, &t.dirty))
+    expect_equal(margin(&t), grid.BG)
+    for i in 0..30 { grid.feed(&t.grid, "\r\n", 2) }
+    expect(t.grid.page.history > 0)
+    expect_equal(margin(&t), design.SECONDARY)
+    expect(!view.scroll_pointer(&t.view, &t.grid, ui.Leave, true, &t.dirty))
+    expect(t.dirty)
+    expect_equal(margin(&t), grid.BG)
 }
 
 // Draw a two-column syllable, cursor, borders and a preedit at two scales.
