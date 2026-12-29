@@ -1,0 +1,182 @@
+import "../mod.jhp" as term
+import "../src/find.jhp" as find
+import "../src/grid.jhp" as grid
+import "../src/pty.jhp" as pty
+import gui as ui
+import libjihoop.linux { PollFd, POLLIN, POLLOUT, os_millis, os_poll_fds, poll_fd }
+import std.arena as mem
+import std.bytes { length }
+import std.string { view }
+import std.task { Context }
+import std.testing { expect, expect_equal }
+
+// Start just after a successful request. The Wayland tests exercise
+// the actual clipboard transfer and terminal process.
+fn pending(a: *mem.Arena) -> *term.Terminal {
+    let t = mem.alloc_one(term.Terminal, a)
+    t.window = mem.alloc_one(ui.Window, a)
+    t.view.pending = mem.buffer(a)
+    t.queue = mem.buffer(a)
+    t.after_paste.arena = a
+    t.paste_deadline = os_millis() + 5000
+    grid.init(&t.grid, a, 8, 3)
+    t
+}
+
+// Keep committed text, navigation and Return outside the bracketed paste.
+pub fn test_input(ctx: *Context) {
+    let t = pending(ctx.mem)
+    mem.append_string(t.queue, "earlier")
+    t.sent = 2
+    t.grid.bracketed = true
+    expect(!term.request_paste(t))
+    term.event(t, ui.Preedit("가", 3, 3, 3))
+    term.event(t, ui.Commit("한글", 6))
+    term.event(t, ui.Stroke(ui.LEFT, ui.CTRL))
+    term.event(t, ui.Stroke(13, 0))
+    expect_equal(str(view(t.queue)), "earlier")
+    let clip = "a\r\nb\t\x1b[201~\x03c"
+    term.event(t, ui.Clipboard(clip, length(clip)))
+    term.event(t, ui.Stroke('!', 0))
+    expect_equal(t.sent, 2)
+    expect_equal(str(view(t.queue)), "earlier\x1b[200~a\rb\t[201~c\x1b[201~한글\x1b[1;5D\r!")
+}
+
+// Preserve mouse reporting and alternate-screen wheel keys behind a paste.
+pub fn test_mouse(ctx: *Context) {
+    let t = pending(ctx.mem)
+    t.grid.alternate = true
+    t.grid.mouse = 1000
+    t.grid.sgr_mouse = true
+    term.event(t, ui.Click(20, 20))
+    term.event(t, ui.Release(20, 20))
+    t.grid.mouse = 0
+    term.event(t, ui.Scroll(0, -2560))
+    expect_equal(t.queue.len, 0)
+    term.event(t, ui.Clipboard("a", 1))
+    expect_equal(str(view(t.queue)), "a\x1b[<0;1;1M\x1b[<0;1;1m\x1b[A")
+}
+
+// Release buffered keys on an empty reply. Keep accepting direct host pastes.
+pub fn test_unavailable(ctx: *Context) {
+    let t = pending(ctx.mem)
+    term.event(t, ui.Stroke('x', 0))
+    term.event(t, ui.Stroke(13, 0))
+    term.event(t, ui.Clipboard(null, 0))
+    expect_equal(str(view(t.queue)), "x\r")
+    expect(!term.request_paste(t))
+    term.event(t, ui.Stroke(ui.INSERT, ui.SHIFT))
+    term.event(t, ui.Stroke('y', 0))
+    expect_equal(str(view(t.queue)), "x\ry")
+    term.event(t, ui.Clipboard("한\n", 4))
+    expect_equal(str(view(t.queue)), "x\ry한\r")
+}
+
+// Interrupt a slow paste immediately and discard its eventual result.
+pub fn test_interrupt(ctx: *Context) {
+    let t = pending(ctx.mem)
+    term.event(t, ui.Stroke(13, 0))
+    term.event(t, ui.Stroke('c', ui.CTRL))
+    expect_equal(str(view(t.queue)), "\x03")
+    term.event(t, ui.Commit("new", 3))
+    term.event(t, ui.Clipboard("old", 3))
+    expect_equal(str(view(t.queue)), "\x03new")
+}
+
+// Never submit pending bytes after leaving and returning to a session.
+pub fn test_focus(ctx: *Context) {
+    let t = pending(ctx.mem)
+    t.view.focused = true
+    t.grid.focus = true
+    term.event(t, ui.Stroke(13, 0))
+    term.event(t, ui.Focus(false))
+    term.event(t, ui.Focus(true))
+    term.event(t, ui.Clipboard("old", 3))
+    term.event(t, ui.Stroke('x', 0))
+    expect_equal(str(view(t.queue)), "\x1b[O\x1b[Ix")
+}
+
+// A terminal paste must reach neither Find nor the child after a prompt change.
+pub fn test_find(ctx: *Context) {
+    let t = pending(ctx.mem)
+    let p = find.create(ctx.mem)
+    term.event(t, ui.Stroke(13, 0))
+    expect(find.capture(p, t, ui.Stroke('f', ui.CTRL | ui.SHIFT)))
+    let late = ui.Clipboard("old", 3)
+    if !find.capture(p, t, late) { term.event(t, late) }
+    expect(p.active && p.field.input.len == 0 && t.queue.len == 0)
+    expect(find.capture(p, t, ui.Stroke(27, 0)))
+    term.event(t, ui.Clipboard("new", 3))
+    expect_equal(str(view(t.queue)), "new")
+}
+
+// A queued Return alone needs a deadline, never a busy loop on writable PTY space.
+pub fn test_timeout(ctx: *Context) {
+    let t = pending(ctx.mem)
+    var fds = zeroed([2]PollFd)
+    term.event(t, ui.Stroke(13, 0))
+    let wait = term.watch(t, &fds[0], -1)
+    expect(wait > 0 && wait <= 5000)
+    expect_equal(fds[1].bits, poll_fd(t.session.fd, POLLIN).bits)
+    t.paste_deadline = os_millis()
+    expect_equal(term.watch(t, &fds[0], -1), 0)
+    term.event(t, ui.Stroke('x', 0))
+    term.event(t, ui.Clipboard("late", 4))
+    expect_equal(str(view(t.queue)), "x")
+    expect_equal(term.watch(t, &fds[0], -1), -1)
+    expect_equal(fds[1].bits, poll_fd(t.session.fd, POLLIN | POLLOUT).bits)
+}
+
+// Reply to a live program while waiting, then cancel stale input on a screen switch.
+pub fn test_alternate(ctx: *Context) {
+    let t = pending(ctx.mem)
+    t.data = mem.alloc(ctx.mem, 16384)
+    var args: [4]*u8 = ["sh", "-c", `stty raw -echo
+printf '\033[5n'
+test "$(dd bs=1 count=4 2>/dev/null)" = "$(printf '\033[0n')" || exit 7
+printf '\033[?1049h'
+test "$(dd bs=1 count=1 2>/dev/null)" = x`, null]
+    var vars: [2]*u8 = ["PATH=/bin:/usr/bin", null]
+    expect(pty.start(&t.session, &args[0], &vars[0], 8, 3))
+    expect_equal(pty.launch(&t.session), 0)
+    term.event(t, ui.Stroke(13, 0))
+    var watches = zeroed([2]PollFd)
+    let deadline = os_millis() + 3000
+    var sent = false
+    while !t.ended && os_millis() < deadline {
+        let wait = term.watch(t, &watches[0], 100)
+        if os_poll_fds(&watches[0], 2, wait) < 0 || !term.pump(t) { break }
+        if t.grid.alternate && !sent {
+            term.event(t, ui.Clipboard("old", 3))
+            term.event(t, ui.Stroke('x', 0))
+            sent = true
+        }
+    }
+    expect_equal(term.close(t), 0)
+    expect(sent)
+}
+
+// Enforce one input budget across both queues without splitting UTF-8 or markers.
+pub fn test_limit(ctx: *Context) {
+    let t = pending(ctx.mem)
+    t.grid.bracketed = true
+    let limit = 2097152
+    mem.reserve(t.queue, limit)
+    t.queue.len = limit - 3
+    term.event(t, ui.Stroke('x', 0))
+    term.event(t, ui.Commit("한", 3))
+    term.event(t, ui.Clipboard("a", 1))
+    expect_equal(t.queue.len, limit - 2)
+    expect_equal(t.queue.data[limit - 3], 'x')
+    // A focus report may itself exceed the budget. Rolling it back
+    // must never restore a cancelled Return on the next paste.
+    t.grid.focus = true
+    t.view.focused = true
+    t.paste_deadline = os_millis() + 5000
+    term.event(t, ui.Stroke(13, 0))
+    term.event(t, ui.Focus(false))
+    t.queue.len = 0
+    term.event(t, ui.Clipboard("old", 3))
+    term.event(t, ui.Clipboard("new", 3))
+    expect_equal(str(view(t.queue)), "\x1b[200~new\x1b[201~")
+}

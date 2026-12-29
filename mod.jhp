@@ -13,6 +13,7 @@ import std.io { put }
 import libjihoop.linux *
 
 const LIMIT = 2097152
+const PASTE_WAIT = 5000
 
 pub fn shell(entries: **u8) -> *u8 {
     let name = env.get(entries, "SHELL")
@@ -22,6 +23,7 @@ pub fn shell(entries: **u8) -> *u8 {
 pub struct Terminal {
     window: *ui.Window, view: view.View, grid: grid.Grid, session: pty.Session
     queue: *mem.Buffer, sent: i64, clipboard: *mem.Buffer
+    after_paste: mem.Buffer, paste_deadline: i64, discard_paste: bool
     size: i64, scroll: i64, pressed: i64, dirty: bool
     data: *u8, ended: bool, status: i64, final_reads: i64
 }
@@ -63,6 +65,51 @@ pub fn paste_key(code: i64, mods: i64) -> bool {
     (mods == (ui.CTRL | ui.SHIFT) && (code == 86 || code == 118)) || (mods == ui.SHIFT && code == ui.INSERT)
 }
 
+// Canvas accepts one clipboard read at a time. A host that owns the
+// shortcut should forward the reply to this session, even on failure.
+pub fn request_paste(app: *Terminal) -> bool {
+    if app.ended || app.window == null || app.paste_deadline != 0 || !ui.request_paste(app.window) { return false }
+    app.paste_deadline = os_millis() + PASTE_WAIT
+    app.discard_paste = false
+    true
+}
+
+// Do not run a delayed Return in a different input context. Keep
+// accepting new keystrokes while the outstanding read finishes.
+pub fn cancel_paste(app: *Terminal) {
+    if app.paste_deadline == 0 { return }
+    app.paste_deadline = 0
+    app.after_paste.len = 0
+    app.discard_paste = true
+}
+
+fn expire_paste(app: *Terminal) {
+    if app.paste_deadline != 0 && os_millis() >= app.paste_deadline { cancel_paste(app) }
+}
+
+// Encode borrowed event data immediately. Earlier input and replies to
+// the program can still drain to the PTY while the clipboard is pending.
+fn input(app: *Terminal) -> *mem.Buffer {
+    if app.paste_deadline != 0 { &app.after_paste } else { app.queue }
+}
+
+fn paste(app: *Terminal, data: *u8, bytes: i64) {
+    if app.discard_paste { app.discard_paste = false; return }
+    let later = &app.after_paste
+    if !app.ended && data != null && bytes > 0 && bytes <= LIMIT - app.queue.len - later.len - 12 {
+        scroll(app, -app.grid.page.offset)
+        view.clear_selection(&app.view)
+        app.dirty = true
+        keys.paste(app.queue, data, bytes, app.grid.bracketed)
+    }
+    // An empty or failed read still releases the following input.
+    if later.len != 0 {
+        mem.append(app.queue, later.data, later.len)
+        later.len = 0
+    }
+    app.paste_deadline = 0
+}
+
 fn key(app: *Terminal, code: i64, mods: i64) -> bool {
     let g = &app.grid
     let v = &app.view
@@ -83,7 +130,7 @@ fn key(app: *Terminal, code: i64, mods: i64) -> bool {
         return true
     }
     if paste_key(code, mods) {
-        if !app.ended { ui.request_paste(app.window) }
+        request_paste(app)
         return true
     }
     if (mods & ui.CTRL) != 0 && (mods & (ui.ALT | ui.SUPER)) == 0 &&
@@ -93,15 +140,16 @@ fn key(app: *Terminal, code: i64, mods: i64) -> bool {
         return resize(app, v.area)
     }
     if app.ended { return true }
+    if mods == ui.CTRL && (code == 67 || code == 99) { cancel_paste(app) }
     scroll(app, -g.page.offset)
     if view.clear_selection(v) { app.dirty = true }
-    keys.stroke(app.queue, code, mods, g.app_keys)
+    keys.stroke(input(app), code, mods, g.app_keys)
     true
 }
 
 fn mouse(app: *Terminal, button: i64, release: bool) {
     let v = &app.view
-    keys.mouse(app.queue, app.grid.sgr_mouse, button, v.mouse_x, v.mouse_y, release, ui.modifiers(app.window))
+    keys.mouse(input(app), app.grid.sgr_mouse, button, v.mouse_x, v.mouse_y, release, ui.modifiers(app.window))
 }
 
 fn reporting(app: *Terminal) -> bool {
@@ -115,7 +163,7 @@ fn wheel(app: *Terminal, dy: i64) {
         let up = app.scroll < 0
         app.scroll += if up { 2560 } else { -2560 }
         if reporting(app) { mouse(app, if up { 64 } else { 65 }, false) }
-        else if g.alternate { keys.stroke(app.queue, if up { ui.UP } else { ui.DOWN }, 0, g.app_keys) }
+        else if g.alternate { keys.stroke(input(app), if up { ui.UP } else { ui.DOWN }, 0, g.app_keys) }
         else { scroll(app, if up { 3 } else { -3 }) }
     }
 }
@@ -131,7 +179,7 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
             scroll(app, -g.page.offset)
             view.clear_selection(v)
             view.preedit(v, null, 0, 0, 0)
-            keys.commit(app.queue, data, bytes)
+            keys.commit(input(app), data, bytes)
             app.dirty = true
         }
         ui.Preedit(data, bytes, start, end) => {
@@ -140,16 +188,10 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
             view.preedit(v, data, bytes, start, end)
             app.dirty = true
         }
-        ui.Clipboard(data, bytes) => {
-            if !app.ended && bytes > 0 && app.queue.len + bytes + 12 <= LIMIT {
-                scroll(app, -g.page.offset)
-                view.clear_selection(v)
-                app.dirty = true
-                keys.paste(app.queue, data, bytes, g.bracketed)
-            }
-        }
+        ui.Clipboard(data, bytes) => { paste(app, data, bytes) }
         ui.Focus(focused) => {
             if !focused {
+                cancel_paste(app)
                 app.pressed = 0
                 view.stop_drag(v)
                 view.preedit(v, null, 0, 0, 0)
@@ -217,12 +259,12 @@ fn drain(app: *Terminal) -> i64 {
         if grid.feed(g, data, n) { app.dirty = true }
         total += n
     }
+    if alt != g.alternate { cancel_paste(app); view.clear_selection(&app.view); }
+    else { view.shift_selection(&app.view, g, g.page.scrolls - before) }
     if g.reply.len > 0 {
-        if app.queue.len + g.reply.len <= LIMIT { mem.append(app.queue, g.reply.data, g.reply.len) }
+        if app.queue.len + app.after_paste.len + g.reply.len <= LIMIT { mem.append(app.queue, g.reply.data, g.reply.len) }
         g.reply.len = 0
     }
-    if alt != g.alternate { view.clear_selection(&app.view); }
-    else { view.shift_selection(&app.view, g, g.page.scrolls - before) }
     if total == 16384 { 2 } else { status }
 }
 
@@ -270,6 +312,7 @@ pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Re
     } else { view.use_fonts(v, a, family) }
     app.size = font.pixels
     app.queue = mem.buffer(a)
+    app.after_paste.arena = a
     app.clipboard = mem.buffer(a)
     app.data = mem.alloc(a, 16384)
     v.area = area
@@ -292,6 +335,7 @@ pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Re
 
 fn finish(app: *Terminal) {
     if !app.ended {
+        cancel_paste(app)
         app.status = pty.finish(&app.session)
         app.ended = true
         app.dirty = true
@@ -325,9 +369,14 @@ pub fn paint(app: *Terminal) -> bool {
 }
 
 pub fn event(app: *Terminal, e: ui.Event) -> bool {
+    expire_paste(app)
     let start = app.queue.len
+    let later = app.after_paste.len
     let ok = handle(app, e)
-    if app.ended || app.queue.len > LIMIT { app.queue.len = start }
+    if app.ended || app.queue.len + app.after_paste.len > LIMIT {
+        app.queue.len = start
+        if app.paste_deadline != 0 { app.after_paste.len = later }
+    }
     ok
 }
 
@@ -344,6 +393,11 @@ pub fn watch(app: *Terminal, fds: *PollFd, timeout: i64) -> i64 {
         if wait < 0 || delay < wait { wait = delay }
     }
     if app.ended { return wait }
+    if app.paste_deadline != 0 {
+        let left = app.paste_deadline - os_millis()
+        if left <= 0 { return 0 }
+        if wait < 0 || wait > left { wait = left }
+    }
     if session.pidfd < 0 && (wait < 0 || wait > 100) { wait = 100 }
     if session.deadline != 0 {
         let left = session.deadline - os_millis()
@@ -358,6 +412,7 @@ pub fn watch(app: *Terminal, fds: *PollFd, timeout: i64) -> i64 {
 pub fn pump(app: *Terminal) -> bool {
     if app.view.deadline != 0 && app.view.deadline <= os_millis() { app.dirty = true }
     if app.ended { return true }
+    expire_paste(app)
     let done = pty.exited(&app.session)
     let result = if app.session.deadline != 0 { 0 } else { drain(app) }
     if result < 0 { finish(app); return false }

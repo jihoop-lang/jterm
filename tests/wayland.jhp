@@ -36,6 +36,40 @@ echo ready >ready; exec bash --noprofile --norc`])
     way.close(d)
 }
 
+// Keep Return after the clipboard bytes even in one keyboard batch.
+pub fn test_paste_return(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", "stty raw -echo; exec dd bs=1 count=3 status=none of=result"])
+    term.wait_file("result", "")
+    way.clipboard_set(d, "AB")
+    way.sync(w)
+    way.key(w, "Ctrl+Shift+v+Return")
+    expect_equal(way.wait(w.app), 0)
+    let data = read(ctx, "result")
+    way.close(d)
+    expect_equal(data, "AB\r")
+}
+
+// Close the paste before Shift+Return, including when the text itself spans lines.
+pub fn test_bracketed_paste(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let expected: str = "\x1b[200~한\r글\x1b[201~\r"
+    let cmd = format(ctx.mem, f"stty raw -echo; printf '\\033[?2004h\\033[48;2;53;103;141m '; exec dd bs=1 count={expected.len} status=none of=result")
+    let w = term.open(d, ["sh", "-c", cmd])
+    term.wait_file("result", "")
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.at(img, width, 15, 13) == 0x35678d)
+    way.clipboard_set(d, "한\r\n글")
+    way.sync(w)
+    way.key(w, "Shift+Insert+Return")
+    expect_equal(way.wait(w.app), 0)
+    let data = read(ctx, "result")
+    way.close(d)
+    expect_equal(data, expected)
+}
+
 // Copy a file path with two clicks and a whole logical line with three.
 pub fn test_selection(ctx: *Context) {
     headless(ctx, false)
