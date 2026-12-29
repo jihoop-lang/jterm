@@ -5,9 +5,24 @@ import "../testing/grid.jhp" as grid
 import gui.design as design
 import gui.testing.pixels as px
 import std.result { Ok, Err }
-import std.task { Context, read, set_env, jihoop }
+import std.task { Context, read, set_env, getenv, jihoop }
 import std.testing { expect, expect_equal, fail }
 import std.text { contains, replace }
+
+// Apply a custom title before mapping and preserve the child's own window options.
+pub fn test_identity(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let app = way.launch(d, [getenv(ctx, "JTERM_BIN"), "--title", "작업 — 로그", "--font-size", "12",
+        "--app-id", "org.example.logs", "--", "sh", "-c",
+        `printf '%s\n' "$@" >received; read line; exit 7`, "check", "--title", "argument", "--app-id", "child"])
+    let w = way.window(d, "작업 — 로그", app)
+    expect_equal(way.title(w), "작업 — 로그")
+    term.wait_file("received", "--title\nargument\n--app-id\nchild\n")
+    way.key(w, "Return")
+    expect_equal(way.wait(app), 7)
+    way.close(d)
+}
 
 // Pass Shift+Space through and exchange Korean text with the compositor.
 pub fn test_input(ctx: *Context) {

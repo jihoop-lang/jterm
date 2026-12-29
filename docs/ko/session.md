@@ -55,8 +55,16 @@ PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 
 
 ```sh
 ./jterm/out/jterm --font-size 20 -e bash
+./jterm/out/jterm --app-id org.example.build --title "빌드 기록" -e bash
 ./jterm/out/jterm -- sh -c 'ls -la | less'
 ```
+
+독립 실행한 터미널은 Wayland 앱 ID로 `io.github.jihoop-lang.jterm`을,
+창 제목으로 `jterm`을 씁니다. 배치 규칙으로 특정 세션을 구분할 때는
+`--app-id`를, 창 전환 목록에서 알아보기 쉽게 이름을 붙일 때는
+`--title`을 쓰세요. 두 옵션은 `-e` 또는 `--` 앞에 둡니다. 각 값은
+4,000바이트 이내의 UTF-8이며 ID는 비워 둘 수 없습니다. 다른 앱 안에서
+실행되는 터미널은 해당 창의 ID와 제목을 유지합니다.
 
 ## 화면과 글꼴
 
