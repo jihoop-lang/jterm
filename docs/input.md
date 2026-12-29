@@ -74,9 +74,9 @@ shifts the text after it by two cells even if its bytes arrive separately.
 With wrapping disabled, a heart that gains its variation selector in the
 last column stays in that column and copies as the complete emoji.
 
-For color emoji, install Noto Color Emoji
-and a compatible PangoCairo (`libpangocairo-1.0.so.0`). Run
-`jihoop test emoji/colors` to check rendering. Without color support,
-jterm tries Noto Emoji or Symbola outlines. Joined emoji may then show
-only the first component. jterm ignores title changes and remote clipboard
-writes.
+The built-in color emoji include 😁, 👩‍⚕️ and ❤‍🔥. Run `jihoop test emoji/colors`
+to check rendering. For additional emoji, set `JIHOOP_GUI_EMOJI_FONT` to a
+TrueType outline file or enable system fonts through PangoCairo with
+`JIHOOP_GUI_SYSTEM_EMOJI=1`. Missing glyphs still copy as the original text.
+
+jterm ignores title changes and remote clipboard writes.

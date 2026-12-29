@@ -4,7 +4,7 @@
 
 Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](../../project.jhp)에 지정한 실행 파일을 빌드하고
-gui에 들어 있는 IBM Plex와 나눔고딕을 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
+gui에 들어 있는 Jihoop Gori와 Gori Mono를 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
 ```sh
 jihoop install jterm
@@ -67,9 +67,10 @@ PTY를 열 때 `/dev/ptmx`와 Linux의 `TIOCGPTPEER` ioctl을 사용합니다. �
 `JIHOOP_GUI_SHM=1`을 주면 Wayland에서 공유 메모리를 씁니다.
 
 기본 글자 크기는 논리 픽셀 기준 17이고 9부터 48까지 조절할 수 있습니다.
-터미널에는 IBM Plex Mono의 기본체, 굵은체, 기울임체, 굵은 기울임체를 쓰고
-검색창에는 IBM Plex Sans를 씁니다. 각 글꼴에 없는 글자는 나눔고딕으로 표시합니다.
+터미널은 Jihoop Gori Mono의 기본체, 굵은체, 기울임체, 굵은 기울임체를 씁니다.
+모든 서식에서 한글 한 글자는 두 칸을 차지합니다. 검색창은 Jihoop Gori를 씁니다.
 `JTERM_FONT`에 TrueType 파일 경로를 지정하면 터미널의 네 가지 서식에 모두
-같은 글꼴을 씁니다. 실행 파일을 다른 곳으로 옮겼다면
+같은 글꼴을 씁니다. 그 글꼴에 없는 문자는 해당 서식의 Gori Mono로 표시합니다.
+실행 파일을 다른 곳으로 옮겼다면
 `JIHOOP_GUI_ASSETS`에 글꼴 디렉터리의 절대 경로를 지정하세요.
 jterm 저장소 안에서는 `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`로 설정합니다.

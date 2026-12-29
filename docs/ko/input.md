@@ -72,8 +72,9 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 끄고 마지막 열에서 하트 뒤에 변형 선택자가 도착하면 하트는 그 자리에 남고
 이모지 전체를 복사할 수 있습니다.
 
-컬러 이모지를 보려면 Noto Color Emoji와
-호환되는 PangoCairo(`libpangocairo-1.0.so.0`)를 설치하세요.
-`jihoop test emoji/colors`로 표시를 확인할 수 있습니다. 컬러 표시가 불가능하면
-Noto Emoji나 Symbola의 윤곽선을 사용하며 연결된 이모지는 첫 요소만
-표시될 수 있습니다. 창 제목 변경과 원격 클립보드 쓰기 제어 문자열은 무시합니다.
+😁, 👩‍⚕️, ❤‍🔥 등은 내장된 컬러 이모지로 표시합니다. `jihoop test emoji/colors`로
+렌더링을 확인할 수 있습니다. 더 많은 이모지가 필요하면 `JIHOOP_GUI_EMOJI_FONT`에
+TrueType 윤곽선 글꼴 경로를 지정하거나 `JIHOOP_GUI_SYSTEM_EMOJI=1`로
+PangoCairo를 통한 시스템 글꼴 사용을 켜세요. 표시할 수 없는 글자도 원문 그대로 복사됩니다.
+
+창 제목 변경과 원격 클립보드 쓰기 제어 문자열은 무시합니다.

@@ -25,8 +25,8 @@ its output visible and show its exit status.
 ## Install with Jihoop
 
 Use Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later.
-Jihoop builds the entry in [project.jhp](project.jhp) and installs IBM Plex
-and Nanum Gothic from gui. Installation needs no jway checkout.
+Jihoop builds the entry in [project.jhp](project.jhp) and installs Jihoop Gori
+and Gori Mono from gui. Installation needs no jway checkout.
 
 ```sh
 jihoop install jterm
@@ -86,9 +86,10 @@ Mesa lavapipe works for software rendering. Set `JIHOOP_GUI_SHM=1`
 to force Wayland shared memory.
 
 The default font size is 17 logical pixels, adjustable from 9 to 48.
-IBM Plex Mono provides regular, bold, italic and bold italic faces.
-Find uses IBM Plex Sans. Both fall back to Nanum Gothic. Set `JTERM_FONT`
-to a TrueType file to use one custom face for all four terminal styles.
+Jihoop Gori Mono provides regular, bold, italic and bold italic faces.
+Hangul syllables occupy two cells in every style. Find uses Jihoop Gori.
+Set `JTERM_FONT` to a TrueType file to use one custom face for all four
+terminal styles. Missing characters use the matching Gori Mono face.
 If you move the binary,
 set `JIHOOP_GUI_ASSETS` to the absolute path of the assets. From the
 jterm checkout, use `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`.
@@ -170,12 +171,12 @@ last column stays in that column and copies as the complete emoji.
 Search and copy also keep `👩‍⚕️` and `❤‍🔥` intact when the PTY sends their
 parts in separate reads.
 
-For color emoji, install Noto Color Emoji
-and a compatible PangoCairo (`libpangocairo-1.0.so.0`). Run
-`jihoop test emoji/colors` to check rendering. Without color support,
-jterm tries Noto Emoji or Symbola outlines. Joined emoji may then show
-only the first component. jterm ignores title changes and remote clipboard
-writes.
+The built-in color emoji include 😁, 👩‍⚕️ and ❤‍🔥. Run `jihoop test emoji/colors`
+to check rendering. For additional emoji, set `JIHOOP_GUI_EMOJI_FONT` to a
+TrueType outline file or enable system fonts through PangoCairo with
+`JIHOOP_GUI_SYSTEM_EMOJI=1`. Missing glyphs still copy as the original text.
+
+jterm ignores title changes and remote clipboard writes.
 
 ## Inline images
 

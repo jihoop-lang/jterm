@@ -40,6 +40,30 @@ pub fn test_graphics() { graphics.check() }
 // Keep every cursor shape visible on the default canvas, the accent and white cells.
 pub fn test_cursor() { graphics.cursor() }
 
+// Resolve DEC graphics and shell prompt symbols from the staged terminal font.
+pub fn test_symbols(ctx: *Context) {
+    assets(ctx)
+    let a = ctx.mem
+    var empty: [1]*u8 = [null]
+    let dir = getenv(ctx, "JIHOOP_GUI_ASSETS")
+    let entries = env.with_value(a, &empty[0], "JIHOOP_GUI_ASSETS", to_c(a, dir))
+    var w = zeroed(ui.Window)
+    expect(ui.offscreen(&w, 260, 160))
+    defer ui.close(&w)
+    let fonts = term.font_family(&w, entries, 17, null)
+    for style in [fonts.regular, fonts.bold, fonts.italic, fonts.bold_italic] {
+        var label = zeroed(ui.Label)
+        expect(ui.prepare(&w, &label, style.face, 17, "M◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·‹›↳↵⇥⏎✓❯❮"))
+        let items = label.run.items
+        expect_equal(label.run.count, 41)
+        for i in 1..label.run.count {
+            let g = items[i].glyph
+            expect(g.id != 0 && g.face == style.face && g.advance == items[0].glyph.advance)
+        }
+        ui.release(&label)
+    }
+}
+
 // Load four styles, honor a custom face and share a partial family with an embedded terminal.
 pub fn test_family(ctx: *Context) {
     assets(ctx)
@@ -53,13 +77,27 @@ pub fn test_family(ctx: *Context) {
     expect(term.font_family(&w, entries, 49, null).regular.face == null)
     let missing = to_c(a, format(a, f"{ctx.tmp}/missing.ttf"))
     expect(term.font_family(&w, entries, 17, missing).regular.face == null)
-    let custom = term.font_family(&w, entries, 17, to_c(a, format(a, f"{dir}/IBMPlexMono-Italic.ttf")))
+    let path = to_c(a, format(a, f"{dir}/JihoopGoriMono-Italic.ttf"))
+    let custom = term.font_family(&w, entries, 17, path)
     expect(custom.regular.face != null && custom.bold.face == custom.regular.face)
     var fonts = term.font_family(&w, entries, 17, null)
     expect(fonts.regular.face != null && fonts.regular.face != fonts.bold.face)
     expect(fonts.italic.face != null && fonts.italic.face != fonts.regular.face)
     expect(fonts.bold_italic.face != null && fonts.bold_italic.face != fonts.bold.face)
-    expect(fonts.regular.fallback[0] != null && fonts.bold.fallback[0] != fonts.regular.fallback[0])
+    expect(custom.italic.face == custom.regular.face && custom.bold_italic.face == custom.regular.face)
+    expect(custom.regular.fallback[0] == fonts.regular.face && custom.bold.fallback[0] == fonts.bold.face)
+    expect(custom.italic.fallback[0] == fonts.italic.face && custom.bold_italic.fallback[0] == fonts.bold_italic.face)
+    for style in [fonts.regular, fonts.bold, fonts.italic, fonts.bold_italic] {
+        expect(style.fallback[0] == null && style.fallback[1] == null)
+        var label = zeroed(ui.Label)
+        expect(ui.prepare(&w, &label, style.face, 17, "M한한"))
+        expect_equal(label.run.count, 3)
+        let items = label.run.items
+        expect(items[1].glyph.id != 0 && items[1].glyph.face == style.face)
+        expect(items[1].glyph == items[2].glyph)
+        expect(items[1].glyph.advance == 2.0f32 * items[0].glyph.advance)
+        ui.release(&label)
+    }
     fonts.italic = zeroed(ui.CellFont)
     fonts.bold_italic = zeroed(ui.CellFont)
     fonts.bold.pixels = 32
@@ -73,6 +111,8 @@ pub fn test_family(ctx: *Context) {
     // interface font has disappeared since the session started.
     let prompt = find.create(a)
     let absent = env.with_value(a, entries, "JIHOOP_GUI_ASSETS", missing)
+    expect(term.font_family(&w, absent, 17, null).regular.face == null)
+    expect(term.font_family(&w, absent, 17, path).regular.face != null)
     expect(find.capture(prompt, &t, ui.Stroke('f', ui.CTRL | ui.SHIFT)))
     expect(ui.clear(&w, 0) && find.paint(prompt, &t, absent) && ui.present(&w))
     term.close(&t)

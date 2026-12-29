@@ -20,6 +20,8 @@ pub fn terminal(ctx: *Context) -> str {
 
 pub fn assets(ctx: *Context) {
     terminal(ctx)
+    unset_env(ctx, "JIHOOP_GUI_SYSTEM_EMOJI")
+    unset_env(ctx, "JIHOOP_GUI_EMOJI_FONT")
     set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{build_dir(ctx)}/terminal/assets"))
 }
 
@@ -35,6 +37,7 @@ pub fn desktop(ctx: *Context) {
     set_env(ctx, "GSETTINGS_BACKEND", "memory")
     set_env(ctx, "DBUS_SYSTEM_BUS_ADDRESS", format(ctx.mem, f"unix:path={tmp}/no-system-bus"))
     for key in ["IBUS_ADDRESS", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY",
+        "JIHOOP_GUI_SYSTEM_EMOJI", "JIHOOP_GUI_EMOJI_FONT",
         "JIHOOP_GUI_SHM", "JIHOOP_GUI_ASSETS", "JTERM_FONT", "BASH_ENV", "ENV", "TMUX", "TMUX_PANE"] {
         unset_env(ctx, key)
     }

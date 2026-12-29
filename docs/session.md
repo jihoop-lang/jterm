@@ -3,8 +3,8 @@
 ## Install with Jihoop
 
 Use Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later.
-Jihoop builds the entry in [project.jhp](../project.jhp) and installs IBM Plex
-and Nanum Gothic from gui. Installation needs no jway checkout.
+Jihoop builds the entry in [project.jhp](../project.jhp) and installs Jihoop Gori
+and Gori Mono from gui. Installation needs no jway checkout.
 
 ```sh
 jihoop install jterm
@@ -68,9 +68,10 @@ Mesa lavapipe works for software rendering. Set `JIHOOP_GUI_SHM=1`
 to force Wayland shared memory.
 
 The default font size is 17 logical pixels, adjustable from 9 to 48.
-IBM Plex Mono provides regular, bold, italic and bold italic faces.
-Find uses IBM Plex Sans. Both fall back to Nanum Gothic. Set `JTERM_FONT`
-to a TrueType file to use one custom face for all four terminal styles.
+Jihoop Gori Mono provides regular, bold, italic and bold italic faces.
+Hangul syllables occupy two cells in every style. Find uses Jihoop Gori.
+Set `JTERM_FONT` to a TrueType file to use one custom face for all four
+terminal styles. Missing characters use the matching Gori Mono face.
 If you move the binary,
 set `JIHOOP_GUI_ASSETS` to the absolute path of the assets. From the
 jterm checkout, use `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`.

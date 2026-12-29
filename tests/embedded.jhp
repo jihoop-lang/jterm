@@ -44,7 +44,7 @@ fn main(argc: i64, argv: **u8) -> i64 {
     defer ui.close(&w)
     let entries = argv + argc + 1
     var font = zeroed(ui.CellFont)
-    font.face = ui.bundled_font(&w, entries, false)
+    font.face = ui.mono_font(&w, entries, false, false)
     font.pixels = 17
     if term.open(&t, &w, a, ui.rect(0, 0, 260, 160), font, null, entries) != 1 ||
        term.close(&t) != 1 { return 15 }

@@ -98,26 +98,32 @@ pub fn use_fonts(v: *View, a: *mem.Arena, family: Fonts) {
     set_size(v, family.regular.pixels)
 }
 
+// The bundled mono faces include Hangul at exactly two cells. Only a
+// custom face needs a second text face, matched to the requested style.
+fn cell_font(mono: *ui.Face, custom: *ui.Face, emoji: *ui.Face, px: i64) -> ui.CellFont {
+    let face = if custom == null { mono } else { custom }
+    let fallback = if custom == null { null } else { mono }
+    ui.CellFont { face, fallback: [fallback, emoji], pixels: px }
+}
+
 // A host can choose its own setting for the primary face and share this
 // family between an editor and its embedded terminals.
 pub fn font_family(w: *ui.Window, entries: **u8, px: i64, custom: *u8) -> Fonts {
     var family = zeroed(Fonts)
     if w == null || entries == null || px < 9 || px > 48 { return family }
-    let hangul = ui.bundled_font(w, entries, false)
-    let heavy = ui.bundled_font(w, entries, true)
-    if hangul == null || heavy == null { return family }
     let bundled = custom == null || custom[0] == 0
-    let face = if bundled { ui.mono_font(w, entries, false, false) } else { ui.load_font(w, custom) }
-    if face == null { return family }
-    let bold = if bundled { ui.mono_font(w, entries, true, false) } else { face }
-    let italic = if bundled { ui.mono_font(w, entries, false, true) } else { face }
-    let both = if bundled { ui.mono_font(w, entries, true, true) } else { face }
-    if bold == null || italic == null || both == null { return family }
-    let emoji = ui.emoji_fallback(w)
-    family.regular = ui.CellFont { face, fallback: [hangul, emoji], pixels: px }
-    family.bold = ui.CellFont { face: bold, fallback: [heavy, emoji], pixels: px }
-    family.italic = ui.CellFont { face: italic, fallback: [hangul, emoji], pixels: px }
-    family.bold_italic = ui.CellFont { face: both, fallback: [heavy, emoji], pixels: px }
+    let override = if bundled { null } else { ui.load_font(w, custom) }
+    if !bundled && override == null { return family }
+    let regular = ui.mono_font(w, entries, false, false)
+    let bold = ui.mono_font(w, entries, true, false)
+    let italic = ui.mono_font(w, entries, false, true)
+    let both = ui.mono_font(w, entries, true, true)
+    if bundled && (regular == null || bold == null || italic == null || both == null) { return family }
+    let emoji = ui.enable_emoji(w, entries)
+    family.regular = cell_font(regular, override, emoji, px)
+    family.bold = cell_font(bold, override, emoji, px)
+    family.italic = cell_font(italic, override, emoji, px)
+    family.bold_italic = cell_font(both, override, emoji, px)
     family
 }
 
