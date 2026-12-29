@@ -34,7 +34,7 @@ pub struct Cell {
 type Ending = HardBreak | TextWrap | LayoutWrap
 struct Row { cells: [WIDTH]Cell, ending: Ending, wrap_at: u16 }
 struct Saved {
-    x: i64, y: i64, ink: Style, wrap: bool
+    x: i64, y: i64, ink: Style, wrap: bool, origin: bool
     graphics: bool, g1_graphics: bool, shifted: bool
 }
 pub struct Page {
@@ -248,14 +248,18 @@ pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
 
 fn save(g: *Grid) {
     let p = &g.page
-    p.saved = Saved { x: p.x, y: p.y, ink: g.ink, wrap: p.wrap,
+    p.saved = Saved { x: p.x, y: p.y, ink: g.ink, wrap: p.wrap, origin: g.origin,
         graphics: g.graphics, g1_graphics: g.g1_graphics, shifted: g.shifted }
 }
 
 fn restore(g: *Grid) {
     let p = &g.page
     p.x = clamp(p.saved.x, 0, g.cols - 1)
-    p.y = clamp(p.saved.y, 0, g.rows - 1)
+    // DECSC saves the origin mode and the physical row, but margins
+    // may have changed since then. Keep relative reports one-based.
+    g.origin = p.saved.origin
+    p.y = if g.origin { clamp(p.saved.y, g.upper, g.lower) }
+          else { clamp(p.saved.y, 0, g.rows - 1) }
     g.ink = p.saved.ink
     g.graphics = p.saved.graphics
     g.g1_graphics = p.saved.g1_graphics
@@ -263,25 +267,27 @@ fn restore(g: *Grid) {
     p.wrap = p.saved.wrap && p.x == g.cols - 1
 }
 
-fn clear(g: *Grid) {
-    var y = 0
-    while y < g.rows { erase(g, y, 0, g.cols); y += 1 }
-    g.page.x = 0
-    g.page.y = 0
+fn clear_page(g: *Grid) {
+    for y in 0..g.rows { erase(g, y, 0, g.cols) }
     g.page.wrap = false
 }
 
 fn switch_page(g: *Grid, on: bool, mode: i64) {
-    if g.alternate == on { return }
     if on && mode == 1049 { save(g) }
-    if mode != 47 { pictures.clear(g.art, true) }
-    let prev = g.page
-    g.page = g.other
-    g.other = prev
-    g.alternate = on
-    g.upper = 0
-    g.lower = g.rows - 1
-    if on && mode != 47 { clear(g) }
+    if g.alternate != on {
+        if mode == 1049 || (mode == 1047 && !on) { pictures.clear(g.art, true) }
+        if mode == 1047 && !on { clear_page(g) }
+        let prev = g.page
+        g.page = g.other
+        g.other = prev
+        g.alternate = on
+        // Screen contents and saved cursors belong to each page.
+        // The live cursor and scrolling region follow the terminal.
+        g.page.x = prev.x
+        g.page.y = prev.y
+        g.page.wrap = prev.wrap
+        if mode == 1049 && on { clear_page(g) }
+    }
     if !on && mode == 1049 { restore(g) }
 }
 

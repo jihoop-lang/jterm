@@ -196,6 +196,17 @@ at each zoom level. Programs can select DEC line drawing in either G0
 or G1 and switch between them with Shift Out and Shift In. A border such
 as `┌──┐` stays intact when you search for it or copy it.
 
+Programs can save and restore the cursor with `ESC 7` and `ESC 8`,
+`CSI s` and `CSI u`, or mode 1048. Each screen remembers its own cursor
+position, text attributes, character sets and origin mode. If a program
+moves the scrolling margins while the cursor is saved, restoring a
+margin-relative cursor keeps it inside the new region.
+
+Switching screens keeps the live cursor and scrolling margins in place.
+Mode 47 keeps the text on both screens. Mode 1047 clears the alternate
+screen on exit. Mode 1049 saves the cursor and clears the alternate
+screen on entry, then restores the cursor on exit.
+
 The terminal palette affects the first 16 ANSI colors.
 The remaining indexed colors and explicit RGB sequences keep their values.
 
@@ -341,6 +352,7 @@ jihoop -C jterm test headless/shell headless/programs headless/clipboard
 jihoop -C jterm test headless/modified_keys headless/vim_keys
 jihoop -C jterm test grid/mode_queries grid/mode_aliases grid/mode_limits headless/mode_queries
 jihoop -C jterm test headless/images
+jihoop -C jterm test grid/saved_origin grid/page_cursor headless/cursor_context
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 jihoop -C jterm test grid/theme_queries grid/palette_queries headless/color_queries
 ```

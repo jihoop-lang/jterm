@@ -150,7 +150,7 @@ fn mode(g: *Grid, v: i64, on: bool) {
     }
     if v == 1 { g.app_keys = on }
     if v == 6 { g.origin = on; home(g) }
-    if v == 7 { g.autowrap = on; g.page.wrap = false }
+    if v == 7 { g.autowrap = on }
     if v == 25 { g.hidden = !on }
     if v == 47 || v == 1047 || v == 1049 { switch_page(g, on, v) }
     if v == 1048 { if on { save(g) } else { restore(g) } }
@@ -366,9 +366,12 @@ fn escape(g: *Grid, b: u8) {
     }
     if b == 'c' {
         release_images(g)
-        switch_page(g, false, 1049)
         defaults(g)
-        clear(g)
+        switch_page(g, true, 47)
+        clear_page(g)
+        home(g)
+        switch_page(g, false, 47)
+        clear_page(g)
         save(g)
         g.other.saved = g.page.saved
         g.page.history = 0
