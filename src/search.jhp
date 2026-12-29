@@ -68,10 +68,7 @@ pub fn locate(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selecti
     var y = -g.page.history
     while y < g.rows {
         let row = grid.at(g, 0, y)
-        // Skip unused padding before a wrapped wide glyph. Typed spaces
-        // have bytes of their own, and interior blank cells count as spaces.
-        var end = g.cols
-        while end > 0 && row[end - 1].bytes == 0 { end -= 1 }
+        let end = grid.text_end(g, y)
         var x = 0
         while x < end {
             let cell = row + x

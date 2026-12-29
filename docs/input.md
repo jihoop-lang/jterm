@@ -43,6 +43,11 @@ and crosses soft wraps. An explicit line break ends a match. The query
 stays local while the program runs. Embedded terminals use their host's
 shortcuts.
 
+Try `printf 'abc\t한글\n'` at the start of a line. With the default tab
+stops, Find and Copy treat the gap after `abc` as five spaces, even after
+you narrow the window. If a wide character wraps with one column left,
+that unused column adds no space.
+
 Use the mouse or **Left** and **Right** to move through the query.
 Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible

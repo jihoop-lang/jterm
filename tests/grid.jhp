@@ -267,3 +267,28 @@ pub fn test_reflow(ctx: *Context) -> i64 {
     if !has(&g, 2, 3, "S") { return 5 }
     0
 }
+
+// Keep tab stops and cursor movement as interior columns through repeated resizes.
+pub fn test_gaps(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 12, 4)
+    send(&g, "a\tb\x1b7\r\nX\x1b[2C한")
+    for cols in [4, 3, 5, 12] { resize(&g, cols, 4) }
+    expect(has(&g, 8, 0, "b"))
+    expect(has(&g, 3, 1, "한"))
+    expect(g.page.y == 1 && g.page.x == 5)
+    send(&g, "\x1b8!")
+    expect(has(&g, 9, 0, "!"))
+}
+
+// Keep an unwritten cursor column when it lands exactly on a resized margin.
+pub fn test_gap_cursor(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 12, 5)
+    send(&g, "a\t\x1b7\r\nb\t")
+    resize(&g, 4, 5)
+    resize(&g, 12, 5)
+    send(&g, "Y\x1b8X")
+    expect(has(&g, 8, 1, "Y"))
+    expect(has(&g, 8, 0, "X"))
+}

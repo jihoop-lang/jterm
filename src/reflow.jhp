@@ -5,12 +5,14 @@ struct Flow { lines: *Row, cols: i64, x: i64, y: i64 }
 
 fn fresh(f: *Flow) {
     let r = f.lines + (f.y % LINES)
-    r.wrapped = false
+    r.ending = HardBreak
     clear_line(r, 0, f.cols, BG)
 }
 
-fn next_row(f: *Flow, wrapped: bool) {
-    f.lines[f.y % LINES].wrapped = wrapped
+fn next_row(f: *Flow, ending: Ending) {
+    let r = f.lines + (f.y % LINES)
+    r.ending = ending
+    r.wrap_at = f.x as u16
     f.x = 0
     f.y += 1
     fresh(f)
@@ -27,17 +29,6 @@ fn picture_point(f: *Flow, x: i64, wrap: bool, right: i64) -> Pen {
     Pen { x: clamp(at, 0, f.cols - 1), y: f.y, wrap: at >= f.cols }
 }
 
-fn extent(r: *Row, cols: i64) -> i64 {
-    if cols > WIDTH { return 0 }
-    var n = cols
-    while n > 0 {
-        let c = &r.cells[n - 1]
-        if c.width == 0 || c.bytes != 0 || c.bg as i64 != BG { break }
-        n -= 1
-    }
-    n
-}
-
 fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows: i64, art: *pictures.Store) {
     var f = Flow { lines: *spare, cols: cols, x: 0, y: 0 }
     var cursor = zeroed(Pen)
@@ -45,7 +36,7 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
     var anchor = 0
     var screen = 0
     var last = old_rows - 1
-    while last > p.y && last > p.saved.y && extent(row(p, last), old_cols) == 0 { last -= 1 }
+    while last > p.y && last > p.saved.y && extent(row(p, last), old_cols, true) == 0 { last -= 1 }
     // A picture occupies hard rows even when the text cells are blank.
     let list = pictures.placements(art)
     for i in 0..list.len {
@@ -62,7 +53,7 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
         for i in 0..list.len {
             let image = &list[i]
             if !image.source.alternate && image.y <= y && y < image.y + image.rows {
-                if f.x != 0 { next_row(&f, false) }
+                if f.x != 0 { next_row(&f, HardBreak) }
                 if image.y == y { image.next_y = f.y }
                 if image.x + image.cols > right { right = image.x + image.cols }
             }
@@ -70,16 +61,19 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
         if y == -p.offset { anchor = f.y }
         if y == 0 { screen = f.y }
         let old = row(p, y)
-        var end = extent(old, old_cols)
+        let text = extent(old, old_cols, false)
+        var end = extent(old, old_cols, true)
         if right == 0 {
-            if y == p.y && end < p.x { end = p.x }
-            if y == p.saved.y && end < p.saved.x { end = p.saved.x }
+            // A cursor past the margin still occupies the last blank
+            // column when a tab or cursor movement ended on a soft break.
+            if y == p.y && end <= p.x { end = p.x + (if p.wrap { 1 } else { 0 }) }
+            if y == p.saved.y && end <= p.saved.x { end = p.saved.x + (if p.saved.wrap { 1 } else { 0 }) }
         }
         var x = 0
         while x < end && x < WIDTH {
             let cell = &old.cells[x]
             let width = if cell.width == 2 { 2 } else { 1 }
-            if f.x + width > cols { next_row(&f, true) }
+            if f.x + width > cols { next_row(&f, if x < text { TextWrap } else { LayoutWrap }) }
             write_cluster(f.lines + (f.y % LINES), f.x, *cell, BG)
             let here = point(&f)
             f.x += width
@@ -97,14 +91,14 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
         if y == p.saved.y && p.saved.x >= end {
             saved = if right > 0 { picture_point(&f, p.saved.x, p.saved.wrap, right) } else { point(&f) }
         }
-        if y < last && (!old.wrapped || right > 0) { next_row(&f, false) }
+        if y < last && (old.ending == HardBreak || right > 0) { next_row(&f, HardBreak) }
         y += 1
     }
     let first = clamp(f.y + 1 - rows, 0, f.y)
     if rows > old_rows { screen = clamp(screen - (rows - old_rows), 0, screen) }
     var top = clamp(screen, first, f.y)
     if top > cursor.y && cursor.y + LINES > f.y { top = cursor.y }
-    while f.y < top + rows - 1 { next_row(&f, false) }
+    while f.y < top + rows - 1 { next_row(&f, HardBreak) }
     *spare = p.lines
     p.lines = f.lines
     p.top = top % LINES
