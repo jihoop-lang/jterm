@@ -169,8 +169,16 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 PTY에서 `👩‍⚕️`나 `❤‍🔥`가 여러 번에 나뉘어 도착해도 검색하거나 복사할 때는
 각각 한 글자로 처리합니다.
 
-😁, 👩‍⚕️, ❤‍🔥 등은 내장된 컬러 이모지로 표시합니다. `jihoop test emoji/colors`로
-렌더링을 확인할 수 있습니다. 더 많은 이모지가 필요하면 `JIHOOP_GUI_EMOJI_FONT`에
+jterm에서 아래 명령을 실행해 보세요. 첫 번째 해는 글자색으로, 두 번째 해는
+Gori Emoji로 표시합니다. 👩🏽‍🔬를 복사한 뒤 **Ctrl+Shift+F**로 검색창을 열고
+**Ctrl+Shift+V**로 붙여 넣으세요. Backspace 한 번으로 이모지 전체를 지울 수 있습니다.
+
+```sh
+printf '%s\n' '🤔 ☀ ☀️ ⭐ 🚀 👋🏽 👩🏽‍🔬 🏳️‍🌈'
+```
+
+`jihoop test emoji`로 터미널 출력과 검색창을 확인할 수 있습니다.
+더 많은 이모지가 필요하면 `JIHOOP_GUI_EMOJI_FONT`에
 TrueType 윤곽선 글꼴 경로를 지정하거나 `JIHOOP_GUI_SYSTEM_EMOJI=1`로
 PangoCairo를 통한 시스템 글꼴 사용을 켜세요. 표시할 수 없는 글자도 원문 그대로 복사됩니다.
 

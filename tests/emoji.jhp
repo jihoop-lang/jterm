@@ -1,9 +1,91 @@
-import "../testing/fixture.jhp" { assets }
+import "../testing/fixture.jhp" { assets, font_entries }
+import "../src/grid.jhp" as grid
+import "../src/view.jhp" as view
+import "../src/find.jhp" as find
+import "../mod.jhp" as term
+import gui as ui
+import std.bytes { length }
+import std.string { view as contents }
 import std.task { Context, jihoop }
+import std.testing { expect, expect_equal }
 
 // Preserve emoji colors across terminal styles and zoom.
 pub fn test_colors(ctx: *Context) {
     assets(ctx)
     ctx.timeout_ms = 30000
     jihoop(ctx, ["run", "--offline", ctx.opt, "tests/render.jhp", "--", "emoji"])
+}
+
+// Draw the full cluster in both columns without staining adjacent letters.
+pub fn test_adjacent(ctx: *Context) {
+    let entries = font_entries(ctx)
+    var w = zeroed(ui.Window)
+    var v = zeroed(view.View)
+    var g = zeroed(grid.Grid)
+    expect(ui.offscreen(&w, 460, 72))
+    defer ui.close(&w)
+    expect(view.fonts(&w, &v, ctx.mem, entries, 17))
+    grid.init(&g, ctx.mem, 24, 2)
+    let sample: *u8 = "\x1b[?25lM🤔M⭐M🚀M👋🏽M⚠️M🏳️‍🌈M👩🏽‍🔬M"
+    for i in 0..length(sample) { grid.feed(&g, sample + i, 1) }
+    expect_equal(g.page.x, 22)
+    for px in [9, 17, 32] {
+        view.set_size(&v, px)
+        for scale in [120, 150, 240] {
+            expect(ui.resize_offscreen(&w, 460, 72, scale) && view.draw(&w, &v, &g))
+            let pixels = ui.read_pixels(&w) as *u32
+            expect(pixels != null)
+            for i in 0..22 {
+                let cell = ui.rect(view.PAD_X + i * v.cw, view.PAD_Y, v.cw, v.ch)
+                let area = ui.physical(cell, scale)
+                var colored = 0
+                var ink = 0
+                for y in area.y..area.y + area.height {
+                    for x in area.x..area.x + area.width {
+                        let p = pixels[y * w.pixels_w + x]
+                        let red = p >> 16 & 255
+                        let blue = p & 255
+                        if red > blue + 24 || blue > red + 24 { colored += 1 }
+                        if (p & 0xffffff) != grid.BG as u32 { ink += 1 }
+                    }
+                }
+                expect(ink > 0 && (colored > 0) == (i % 3 != 0))
+            }
+        }
+    }
+}
+
+// Find paints adjacent emoji in color and removes one whole cluster per Backspace.
+pub fn test_find(ctx: *Context) {
+    let entries = font_entries(ctx)
+    var w = zeroed(ui.Window)
+    var t = zeroed(term.Terminal)
+    expect(ui.offscreen(&w, 400, 200))
+    defer ui.close(&w)
+    t.window = &w
+    t.view.area = ui.rect(0, 0, w.width, w.height)
+    expect(view.fonts(&w, &t.view, ctx.mem, entries, 17))
+    grid.init(&t.grid, ctx.mem, 32, 6)
+    let query = "🤔❤️‍🔥👩🏽‍💻"
+    grid.feed(&t.grid, query, length(query))
+    let p = find.create(ctx.mem)
+    expect(find.capture(p, &t, ui.Stroke('f', ui.CTRL | ui.SHIFT)))
+    expect(find.capture(p, &t, ui.Commit(query, length(query))))
+    expect(find.capture(p, &t, ui.Stroke(13, 0)) && p.matched)
+    expect(ui.clear(&w, grid.BG) && find.paint(p, &t, entries) && ui.present(&w))
+    let pixels = ui.read_pixels(&w) as *u32
+    expect(pixels != null)
+    // Look in the query bar, away from the highlighted match.
+    var blue = 0
+    var yellow = 0
+    for i in 160 * w.width..w.height * w.width {
+        let pixel = pixels[i]
+        if (pixel & 255) > (pixel >> 16 & 255) + 32 { blue += 1 }
+        if (pixel >> 16 & 255) > 210 && (pixel >> 8 & 255) > 155 && (pixel & 255) < 100 { yellow += 1 }
+    }
+    expect(blue > 8 && yellow > 20)
+    for prefix in ["🤔❤️‍🔥", "🤔", ""] {
+        expect(find.capture(p, &t, ui.Stroke(8, 0)))
+        expect_equal(str(contents(p.field.input)), prefix)
+    }
 }

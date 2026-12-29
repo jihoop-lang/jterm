@@ -1,5 +1,6 @@
 import "../development.jhp" as development
 import libjihoop.linux { os_file_info, os_mkdir }
+import std.env
 import std.string { to_c }
 import std.task { Context, cd, getenv, jihoop, set_env, unset_env }
 import std.testing { expect_equal }
@@ -23,6 +24,13 @@ pub fn assets(ctx: *Context) {
     unset_env(ctx, "JIHOOP_GUI_SYSTEM_EMOJI")
     unset_env(ctx, "JIHOOP_GUI_EMOJI_FONT")
     set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{build_dir(ctx)}/terminal/assets"))
+}
+
+// Offscreen callers need only the staged assets, independent of host font settings.
+pub fn font_entries(ctx: *Context) -> **u8 {
+    assets(ctx)
+    let root = to_c(ctx.mem, getenv(ctx, "JIHOOP_GUI_ASSETS"))
+    env.with_value(ctx.mem, null, "JIHOOP_GUI_ASSETS", root)
 }
 
 pub fn desktop(ctx: *Context) {

@@ -171,8 +171,16 @@ last column stays in that column and copies as the complete emoji.
 Search and copy also keep `👩‍⚕️` and `❤‍🔥` intact when the PTY sends their
 parts in separate reads.
 
-The built-in color emoji include 😁, 👩‍⚕️ and ❤‍🔥. Run `jihoop test emoji/colors`
-to check rendering. For additional emoji, set `JIHOOP_GUI_EMOJI_FONT` to a
+Try this in jterm. The first sun uses the text color and the second uses
+Gori Emoji. Copy 👩🏽‍🔬, open Find with **Ctrl+Shift+F** and paste it with
+**Ctrl+Shift+V**. One Backspace removes the whole emoji.
+
+```sh
+printf '%s\n' '🤔 ☀ ☀️ ⭐ 🚀 👋🏽 👩🏽‍🔬 🏳️‍🌈'
+```
+
+Run `jihoop test emoji` to check output and the Find field.
+For additional emoji, set `JIHOOP_GUI_EMOJI_FONT` to a
 TrueType outline file or enable system fonts through PangoCairo with
 `JIHOOP_GUI_SYSTEM_EMOJI=1`. Missing glyphs still copy as the original text.
 

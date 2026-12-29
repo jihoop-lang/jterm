@@ -1,4 +1,4 @@
-import "../testing/fixture.jhp" { assets }
+import "../testing/fixture.jhp" { assets, font_entries }
 import "images.jhp" { drawing }
 import "graphics.jhp" as graphics
 import "../mod.jhp" as term
@@ -42,11 +42,7 @@ pub fn test_cursor() { graphics.cursor() }
 
 // Resolve DEC graphics and shell prompt symbols from the staged terminal font.
 pub fn test_symbols(ctx: *Context) {
-    assets(ctx)
-    let a = ctx.mem
-    var empty: [1]*u8 = [null]
-    let dir = getenv(ctx, "JIHOOP_GUI_ASSETS")
-    let entries = env.with_value(a, &empty[0], "JIHOOP_GUI_ASSETS", to_c(a, dir))
+    let entries = font_entries(ctx)
     var w = zeroed(ui.Window)
     expect(ui.offscreen(&w, 260, 160))
     defer ui.close(&w)
@@ -66,11 +62,9 @@ pub fn test_symbols(ctx: *Context) {
 
 // Load four styles, honor a custom face and share a partial family with an embedded terminal.
 pub fn test_family(ctx: *Context) {
-    assets(ctx)
+    let entries = font_entries(ctx)
     let a = ctx.mem
     let dir = getenv(ctx, "JIHOOP_GUI_ASSETS")
-    var empty: [1]*u8 = [null]
-    let entries = env.with_value(a, &empty[0], "JIHOOP_GUI_ASSETS", to_c(a, dir))
     var w = zeroed(ui.Window)
     expect(ui.offscreen(&w, 260, 160))
     expect(term.font_family(&w, entries, 8, null).regular.face == null)
