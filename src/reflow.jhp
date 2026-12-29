@@ -58,8 +58,9 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
                 if image.x + image.cols > right { right = image.x + image.cols }
             }
         }
-        if y == -p.offset { anchor = f.y }
-        if y == 0 { screen = f.y }
+        // Anchor the viewport to the first cell of its old top row.
+        // That cell may need a new row before it can be written.
+        var start = f.y
         let old = row(p, y)
         let text = extent(old, old_cols, false)
         var end = extent(old, old_cols, true)
@@ -73,7 +74,10 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
         while x < end && x < WIDTH {
             let cell = &old.cells[x]
             let width = if cell.width == 2 { 2 } else { 1 }
-            if f.x + width > cols { next_row(&f, if x < text { TextWrap } else { LayoutWrap }) }
+            if f.x + width > cols {
+                next_row(&f, if x < text { TextWrap } else { LayoutWrap })
+                if x == 0 { start = f.y }
+            }
             write_cluster(f.lines + (f.y % LINES), f.x, *cell, BG)
             let here = point(&f)
             f.x += width
@@ -85,6 +89,8 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
             }
             x += width
         }
+        if y == -p.offset { anchor = start }
+        if y == 0 { screen = start }
         if y == p.y && p.x >= end {
             cursor = if right > 0 { picture_point(&f, p.x, p.wrap, right) } else { point(&f) }
         }

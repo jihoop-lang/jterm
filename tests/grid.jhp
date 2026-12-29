@@ -292,3 +292,31 @@ pub fn test_gap_cursor(ctx: *Context) {
     expect(has(&g, 8, 1, "Y"))
     expect(has(&g, 8, 0, "X"))
 }
+
+// Keep the first visible scrollback row when its first character starts a new wrap.
+pub fn test_reflow_anchor(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 3)
+    send(&g, "abcdefghijklmnop\r\nQ\r\nR\r\nS")
+    g.page.offset = 1
+    expect(has(&g, 0, -g.page.offset, "i"))
+    for cols in [4, 8] {
+        resize(&g, cols, 3)
+        expect(has(&g, 0, -g.page.offset, "i"))
+        expect(has(&g, 0, 2, "S"))
+    }
+}
+
+// Keep history off the live screen when empty rows below the cursor leave room.
+pub fn test_reflow_screen(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 3)
+    send(&g, "abcdefg한글\r\nQ\r\nR\x1b[2H\x1b[J\x1b[H")
+    expect(has(&g, 0, 0, "한"))
+    for cols in [4, 8] {
+        resize(&g, cols, 3)
+        expect(has(&g, 0, 0, "한") && has(&g, 2, 0, "글"))
+        expect_equal(g.page.y, 0)
+        expect_equal(g.page.offset, 0)
+    }
+}
