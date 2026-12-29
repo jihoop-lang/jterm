@@ -276,3 +276,55 @@ pub fn test_dismiss() {
     expect(equal(mem.as_c_string(t.queue), "글"))
     mem.release(a)
 }
+
+// Keep gaps across soft wraps in history, omitting only padding before a wide character.
+pub fn test_gaps(ctx: *Context) {
+    let a = ctx.mem
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 12, 2)
+    output(&g, "abc\t한글\r\nX\x1b[2C한")
+    let columns = "abc     한글"
+    expect_equal(latest(f, &g, columns).count, 1)
+    grid.resize(&g, 4, 2)
+    let hit = latest(f, &g, columns)
+    expect_equal(hit.count, 1)
+    expect(hit.selected.start_y < 0 && copied(a, &g, hit.selected, columns))
+    expect_equal(latest(f, &g, "abc한글").count, 0)
+    expect(copied(a, &g, latest(f, &g, "X  한").selected, "X  한"))
+    expect_equal(latest(f, &g, "X   한").count, 0)
+}
+
+// Preserve gaps at a live wrap and skip padding left by a promoted emoji.
+pub fn test_margin_gaps(ctx: *Context) {
+    let a = ctx.mem
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 4, 4)
+    output(&g, "X\x1b[2C한\r\nabc\x1b[44m❤")
+    output(&g, "\xef\xb8\x8f") // VS16 arrives after the heart fills the margin.
+    for cols in [4, 12] {
+        grid.resize(&g, cols, 4)
+        expect(copied(a, &g, latest(f, &g, "X  한").selected, "X  한"))
+        expect(copied(a, &g, latest(f, &g, "abc❤️").selected, "abc❤️"))
+        expect_equal(latest(f, &g, "abc ❤️").count, 0)
+    }
+}
+
+// A colored line ending or cursor beyond text does not create new matches on resize.
+pub fn test_blank_tail(ctx: *Context) {
+    let a = ctx.mem
+    let f = mem.alloc_one(search.Finder, a)
+    var g = zeroed(grid.Grid)
+    grid.init(&g, a, 12, 6)
+    output(&g, "A\x1b[44m\x1b[K\x1b[0m\r\nB\t")
+    for cols in [12, 4, 3, 12] {
+        grid.resize(&g, cols, 6)
+        expect_equal(latest(f, &g, "A ").count, 0)
+        expect_equal(latest(f, &g, "B ").count, 0)
+        expect_equal(latest(f, &g, " ").count, 0)
+    }
+    grid.resize(&g, 4, 6)
+    output(&g, "C")
+    expect(copied(a, &g, latest(f, &g, "B       C").selected, "B       C"))
+}

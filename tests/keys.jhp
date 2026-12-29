@@ -198,3 +198,21 @@ pub fn test_mouse(ctx: *Context) -> i64 {
     if b.len != 6 || b.data[3] != 35 || b.data[4] != 255 || b.data[5] != 33 { return 2 }
     0
 }
+
+// A gap at a wrap still separates words after the terminal narrows.
+pub fn test_gap_selection(ctx: *Context) {
+    let a = ctx.mem
+    let b = mem.buffer(a)
+    var g = zeroed(grid.Grid)
+    var v = zeroed(view.View)
+    grid.init(&g, a, 10, 3)
+    let text = "one\x1b[Ctwo"
+    grid.feed(&g, text, length(text))
+    grid.resize(&g, 4, 3)
+    v.mouse_y = 1
+    view.start_selection(&v, &g, 100)
+    view.start_selection(&v, &g, 200)
+    selection(&v, &g, b, "two")
+    view.start_selection(&v, &g, 300)
+    selection(&v, &g, b, "one two")
+}

@@ -27,7 +27,11 @@ pub struct Cell {
     text: [37]u8, bytes: u8, width: u8, flags: u8
     fg: u32, bg: u32
 }
-struct Row { cells: [WIDTH]Cell, wrapped: bool }
+
+// A wrap can fall inside a tab or one column before a wide character.
+// Layout-only wraps keep the cursor or background beyond the last text.
+type Ending = HardBreak | TextWrap | LayoutWrap
+struct Row { cells: [WIDTH]Cell, ending: Ending, wrap_at: u16 }
 struct Saved { x: i64, y: i64, ink: Style, graphics: bool, wrap: bool }
 pub struct Page {
     lines: *Row, capacity: i64, top: i64, history: i64, offset: i64
@@ -63,7 +67,23 @@ pub fn at(g: *Grid, x: i64, y: i64) -> *Cell {
     &row(&g.page, y).cells[x]
 }
 
-pub fn wrapped(g: *Grid, y: i64) -> bool { row(&g.page, y).wrapped }
+pub fn wrapped(g: *Grid, y: i64) -> bool { row(&g.page, y).ending != HardBreak }
+
+fn extent(r: *Row, cols: i64, background: bool) -> i64 {
+    if cols > WIDTH { return 0 }
+    let kept = if r.ending == TextWrap || (background && r.ending == LayoutWrap) { r.wrap_at as i64 } else { 0 }
+    var n = cols
+    while n > kept {
+        let c = &r.cells[n - 1]
+        if c.width == 0 || c.bytes != 0 || (background && r.ending == HardBreak && c.bg as i64 != BG) { break }
+        n -= 1
+    }
+    n
+}
+
+// Copy and Find use the same text boundaries. Only reflow also keeps
+// color-only cells at the end of a line.
+pub fn text_end(g: *Grid, y: i64) -> i64 { extent(row(&g.page, y), g.cols, false) }
 
 fn normal() -> Style {
     var s = zeroed(Style)
@@ -97,7 +117,7 @@ fn erase(g: *Grid, y: i64, start: i64, end: i64) {
     if g.art.count > 0 { erase_images(g, y, start, end) }
     let r = row(&g.page, y)
     clear_line(r, start, end, g.ink.bg)
-    if end == g.cols { r.wrapped = false }
+    if end == g.cols { r.ending = HardBreak }
 }
 
 fn advance(p: *Page, count: i64, rows: i64) {
@@ -157,11 +177,11 @@ fn size_page(p: *Page, g: *Grid, cols: i64, rows: i64, history: bool) {
         let r = row(p, y)
         if y >= kept {
             clear_line(r, 0, cols, BG)
-            r.wrapped = false
+            r.ending = HardBreak
         } else if old_cols != cols {
             if cols > old_cols { clear_line(r, old_cols, cols, BG) }
             else if r.cells[cols - 1].width == 2 { clear_line(r, cols - 1, cols, BG) }
-            r.wrapped = false
+            r.ending = HardBreak
         }
         y += 1
     }
@@ -256,7 +276,8 @@ fn move_row(g: *Grid, dst: i64, src: i64) {
     let r = row(&g.page, dst)
     let from = row(&g.page, src)
     mem.copy_array(Cell, &r.cells[0], &from.cells[0], g.cols)
-    r.wrapped = from.wrapped
+    r.ending = from.ending
+    r.wrap_at = from.wrap_at
 }
 
 // Positive distances move rows up. Only full main-screen scrolling
@@ -313,11 +334,17 @@ fn shift(g: *Grid, distance: i64) {
         if r.cells[x].width == 0 { r.cells[x] = empty }
         clear_line(r, end, cols, g.ink.bg)
     }
-    r.wrapped = false
+    r.ending = HardBreak
 }
 
 fn wrap_line(g: *Grid) {
-    row(&g.page, g.page.y).wrapped = true
+    let r = row(&g.page, g.page.y)
+    r.ending = TextWrap
+    r.wrap_at = (if g.page.wrap { g.cols } else { g.page.x }) as u16
+    if g.page.wrap && g.art.count > 0 && image_at_margin(g) {
+        r.ending = LayoutWrap
+        r.wrap_at = 0
+    }
     g.page.x = 0
     newline(g)
 }
@@ -345,11 +372,24 @@ fn store_cell(g: *Grid, c: Cell) {
     if p.x >= g.cols { p.x = g.cols - 1; p.wrap = true }
 }
 
+// Printing after a cursor-only gap turns those columns into interior spaces.
+// Include any rows moved to history while the window was narrow.
+fn continue_text(p: *Page) {
+    var y = p.y - 1
+    while y >= -p.history {
+        let r = row(p, y)
+        if r.ending != LayoutWrap || r.wrap_at == 0 { break }
+        r.ending = TextWrap
+        y -= 1
+    }
+}
+
 fn place(g: *Grid, c: Cell) {
     let p = &g.page
     let width = c.width as i64
+    if !g.autowrap && p.x + width > g.cols { return }
+    continue_text(p)
     if g.autowrap && (p.wrap || p.x + width > g.cols) { wrap_line(g) }
-    if p.x + width > g.cols { return }
     if g.insert { shift(g, width) }
     store_cell(g, c)
 }
@@ -382,6 +422,7 @@ fn extend(g: *Grid, s: *u8, n: i64) -> bool {
     if !fits {
         // The base no longer fits. Insert the entire cluster on the next row.
         erase(g, p.y, x, x + 1)
+        p.wrap = false
         place(g, c)
     } else {
         // In insert mode the base already shifted the suffix by one cell.
