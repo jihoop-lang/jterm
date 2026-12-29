@@ -29,6 +29,13 @@ The clipboard accepts up to 256 KiB of UTF-8 text per transfer.
 Control bytes are filtered and bracketed paste is used when requested by
 the application. Pasting line breaks into a shell can run commands.
 
+Press **Enter** immediately after **Ctrl+Shift+V** or **Shift+Insert**
+to send it after the pasted text. While the clipboard is pending,
+**Ctrl+C** cancels the paste and goes straight to the program. Losing
+focus, opening Find or switching between the primary and alternate
+screens also cancels the paste. The request times out after five seconds.
+Cancellation or timeout drops any input queued behind the paste.
+
 ## Find earlier output
 
 Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`

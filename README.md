@@ -121,6 +121,13 @@ The clipboard accepts up to 256 KiB of UTF-8 text per transfer.
 Control bytes are filtered and bracketed paste is used when requested by
 the application. Pasting line breaks into a shell can run commands.
 
+Press **Enter** immediately after **Ctrl+Shift+V** or **Shift+Insert**
+to send it after the pasted text. While the clipboard is pending,
+**Ctrl+C** cancels the paste and goes straight to the program. Losing
+focus, opening Find or switching between the primary and alternate
+screens also cancels the paste. The request times out after five seconds.
+Cancellation or timeout drops any input queued behind the paste.
+
 ### Find earlier output
 
 Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`
@@ -255,6 +262,14 @@ show the calls in context.
    Call `jterm.close(t)` before releasing the arena or window. Closing a
    live session hangs up the PTY and reaps the child.
 
+If the host handles paste shortcuts, use `jterm.paste_key(code, mods)`
+to recognize them and call `jterm.request_paste(t)`. On success, route
+the next `gui.Clipboard` event to that session, including an empty reply.
+Send `gui.Focus(false)` when switching panes or call `jterm.cancel_paste(t)`
+when opening a local prompt. Discard replies for closed sessions. Hosts
+that deliver clipboard text directly can still use `jterm.event`. Only
+requests started through jterm can hold later keystrokes in order.
+
 ## Check a change
 
 Run specific cases from the workspace root. The PTY cases use local
@@ -288,6 +303,9 @@ jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 clipboard transfer with the compositor. `headless/clipboard` copies in both
 directions between two live jterm clients. `headless/mouse` uses a [Jihoop program](testing/mouse-reader.jhp)
 in raw terminal mode to check the exact bytes delivered to the PTY.
+The `paste` group checks input ordering, failure and cancellation.
+`wayland/paste_return` and `wayland/bracketed_paste` send the paste
+shortcut and Enter together on a private display.
 
 Use `wayland/composition` to check preedit cancellation on focus loss and
 the PTY bytes after each commit. `wayland/search` finds Hangul in scrollback,

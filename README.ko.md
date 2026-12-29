@@ -120,6 +120,12 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 제어 문자를 거르고 프로그램이 요청하면 붙여넣기 시작과 끝을 표시합니다.
 셸에 여러 줄을 붙여넣으면 명령이 실행될 수 있습니다.
 
+**Ctrl+Shift+V**나 **Shift+Insert** 직후에 **Enter**를 눌러도 붙여넣은
+텍스트가 먼저 전달됩니다. 클립보드를 기다리는 동안 **Ctrl+C**를 누르면
+붙여넣기를 취소하고 즉시 프로그램에 **Ctrl+C**를 전달합니다. 포커스를 잃거나
+찾기 창을 열거나 기본 화면과 대체 화면 사이를 전환하면 붙여넣기를 취소합니다. 5초가 지나도
+응답이 없으면 취소합니다. 취소할 때는 뒤에 대기 중인 입력도 버립니다.
+
 ### 이전 출력에서 찾기
 
 **Ctrl+Shift+F**를 누르고 `한글`을 입력한 다음 **Enter**를 누르면 가장 최근에
@@ -251,6 +257,15 @@ gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오�
    `jterm.close(t)`를 호출하세요. 실행 중인 세션을 닫으면 PTY 연결을 끊고
    자식 프로세스를 회수합니다.
 
+호스트가 붙여넣기 단축키를 처리한다면 `jterm.paste_key(code, mods)`로
+확인하고 `jterm.request_paste(t)`를 호출하세요. 요청이 성공하면 다음
+`gui.Clipboard` 이벤트를 응답이 비어 있어도 같은 세션에 전달하세요.
+다른 창 영역으로 옮길 때는 `gui.Focus(false)`를 보내고, 자체 입력창을
+열 때는 `jterm.cancel_paste(t)`를 호출하세요. 이미 닫힌 세션의 응답은
+버리세요. 호스트가 직접 읽은 클립보드 텍스트도 기존처럼 `jterm.event`로
+전달할 수 있습니다. 이어서 누른 키까지 순서대로 보내려면 붙여넣기
+요청을 jterm에서 시작하세요.
+
 ## 변경 사항 확인하기
 
 작업 공간 루트에서 필요한 검사만 실행합니다. PTY 검사는 로컬 소켓과
@@ -284,6 +299,9 @@ jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 클립보드 전송을 검사합니다. `headless/clipboard`는 실제 jterm 창 두 개 사이에서
 양방향으로 복사합니다. `headless/mouse`는 터미널을 raw 모드로 전환한
 [Jihoop 프로그램](testing/mouse-reader.jhp)으로 PTY에 도착한 바이트를 대조합니다.
+`paste` 그룹은 입력 순서와 붙여넣기 실패 및 취소를 검사합니다.
+`wayland/paste_return`과 `wayland/bracketed_paste`는 전용 디스플레이에서
+붙여넣기 단축키와 Enter를 함께 보냅니다.
 
 `wayland/composition`은 포커스를 잃으면 조합이 취소되는지, 글자를
 확정할 때마다 어떤 바이트가 PTY에 도착하는지 검사합니다. `wayland/search`는 이전

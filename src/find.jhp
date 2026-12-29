@@ -79,7 +79,7 @@ fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
     if !p.active && !toggle { return false }
     t.dirty = true
     if toggle || code == 27 {
-        if p.active { widgets.retire(p.field) }
+        if p.active { widgets.retire(p.field) } else { term.cancel_paste(t) }
         clear(p)
         p.active = !p.active
         p.controls = zeroed(ui.Controls)
@@ -115,7 +115,7 @@ pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
     match e {
         ui.Stroke(code, mods) => { return key(p, t, code, mods) }
         ui.Clipboard(_, _) => {
-            if !p.field.paste { return p.active }
+            if !p.field.paste { return p.active && !t.discard_paste }
             edit(p, t, e)
             return true
         }
