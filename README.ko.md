@@ -104,6 +104,12 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 `text-input-v3`로 커서 위치를 알리고 터미널 내용은 공유하지 않습니다.
 입력기를 연결할 수 없어도 일반 키는 키보드 배열에 맞게 동작합니다.
 
+기본 상태에서는 **Ctrl+I**와 **Tab**이 같은 바이트를 보냅니다. Vim 같은
+프로그램이 xterm `modifyOtherKeys` 2단계를 요청하면 두 키에 서로 다른
+동작을 지정할 수 있습니다. 1단계에서는 **Ctrl+C** 같은 제어 문자를 유지하면서
+**Alt+X** 같은 키 조합을 구별합니다. 프로그램이 모드를 해제하면 기본 동작으로
+돌아갑니다. 두 단계 모두 입력기에서 확정한 글자와 붙여넣은 텍스트는 그대로 보냅니다.
+
 | 동작 | 조작 |
 | --- | --- |
 | 텍스트 선택 | 왼쪽 버튼으로 드래그. 프로그램이 마우스를 쓰면 Shift를 누른 채 드래그 |
@@ -271,11 +277,14 @@ jihoop -C jterm test images render/images cli/imgcat
 입력 채널이 분리됩니다. `programs`는 tui 갤러리와 Jihoop REPL, Vim을
 차례로 실행합니다. 일부 항목은 Bash와 tmux도 사용합니다.
 `shell`과 `programs`를 확인하려면 먼저 이웃한 프로그램을 빌드하세요.
+`modified_keys`는 PTY에 도착한 바이트를 검사합니다. `vim_keys`는 `vi` 명령으로
+`modifyOtherKeys`를 지원하는 Vim을 실행할 수 있어야 합니다. Vim 9.1에서 확인했습니다.
 
 ```sh
 jihoop -C jsh build
 jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
+jihoop -C jterm test headless/modified_keys headless/vim_keys
 jihoop -C jterm test headless/images
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```

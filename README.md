@@ -106,6 +106,12 @@ uses `text-input-v3` to report the cursor position without sharing the
 terminal contents. If the input method is unavailable, ordinary
 layout-aware keys still work.
 
+By default, **Ctrl+I** and **Tab** send the same byte. Applications such as
+Vim can request xterm `modifyOtherKeys` level 2 to bind them separately.
+Level 1 keeps familiar control bytes such as **Ctrl+C** while reporting
+combinations such as **Alt+X**. Resetting the mode restores the default.
+Both levels leave committed input method text and pasted text unchanged.
+
 | Action | Shortcut |
 | --- | --- |
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
@@ -275,11 +281,14 @@ terminal fonts and keymap. Tests build the private Wayland compositor
 automatically. Each case has its own home, display socket and input channel.
 The `programs` case exercises the tui gallery, Jihoop REPL and Vim. Some cases
 also use Bash and tmux. Build the sibling programs for `shell` and `programs`.
+The `modified_keys` case records the exact PTY bytes. The `vim_keys` case
+requires `vi` to launch Vim with `modifyOtherKeys` support (tested on 9.1).
 
 ```sh
 jihoop -C jsh build
 jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
+jihoop -C jterm test headless/modified_keys headless/vim_keys
 jihoop -C jterm test headless/images
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
 ```

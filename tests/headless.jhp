@@ -102,6 +102,56 @@ pub fn test_programs(ctx: *Context) {
     way.close(d)
 }
 
+// Follow Vim's key negotiation, preserving IME commits and restoring raw shell shortcuts.
+pub fn test_modified_keys(ctx: *Context) {
+    let d = session(ctx)
+    let enabled: str = "\x1b[>4;2m\x1b[0n"
+    let events: str = "\x1b[27;5;105~\t\x1b[27;6;73~\x1b[27;2;9~\x1b[27;3;120~한글!\x1b[200~복사\x1b[201~"
+    let reader: str = `set -e
+stty raw -echo
+printf '복사\033[?2004h\033[>4;2m\033[?4m\033[5n'
+dd bs=1 count="$1" status=none of=enabled
+dd bs=1 count="$2" status=none of=events
+printf '\033[?2004l\033[>4;m\033[?4m\033[5n'
+dd bs=1 count="$1" status=none of=disabled
+dd bs=1 count=3 status=none of=legacy`
+    let w = term.open(d, ["sh", "-c", reader, "keys", format(ctx.mem, f"{enabled.len}"), format(ctx.mem, f"{events.len}")])
+    term.wait_file("enabled", enabled)
+    way.drag(w, 16, 21, 48, 21, 1)
+    way.key(w, "Ctrl+Shift+c")
+    way.sync(w)
+    expect_equal(way.clipboard_get(d), "복사")
+    for key in ["Ctrl+i", "Tab", "Ctrl+Shift+i", "Shift+Tab", "Alt+x"] { way.key(w, key) }
+    way.text(w, "한글", "", -1, -1)
+    way.type_text(w, "!")
+    way.key(w, "Ctrl+Shift+v")
+    term.wait_file("disabled", "\x1b[>4;0m\x1b[0n")
+    expect_equal(read(ctx, "events"), events)
+    for key in ["Ctrl+i", "Tab", "Ctrl+c"] { way.key(w, key) }
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "legacy"), "\t\t\x03")
+}
+
+// Bind Ctrl+I and Tab separately in Vim, then type and save mixed input.
+pub fn test_vim_keys(ctx: *Context) {
+    let d = session(ctx)
+    write(ctx, "mapped", "baseline\n")
+    let w = term.open(d, ["vi", "-N", "-n", "-u", "NONE", "-i", "NONE",
+        "-c", "nnoremap <C-I> ACTRLI<Esc>", "-c", "nnoremap <Tab> ATAB<Esc>", "mapped"])
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.has(img, width, 30, 12, 55, 22, design.TEXT))
+    way.key(w, "Ctrl+i")
+    way.key(w, "Tab")
+    way.type_text(w, "A AbC! ")
+    way.text(w, "한글", "", -1, -1)
+    way.key(w, "Ctrl+[")
+    term.line(w, ":wq")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "mapped"), "baselineCTRLITAB AbC! 한글\n")
+}
+
 // Exchange UTF-8 between two terminal windows and paste into bash.
 pub fn test_clipboard(ctx: *Context) {
     let d = session(ctx)

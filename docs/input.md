@@ -14,6 +14,12 @@ uses `text-input-v3` to report the cursor position without sharing the
 terminal contents. If the input method is unavailable, ordinary
 layout-aware keys still work.
 
+By default, **Ctrl+I** and **Tab** send the same byte. Applications such as
+Vim can request xterm `modifyOtherKeys` level 2 to bind them separately.
+Level 1 keeps familiar control bytes such as **Ctrl+C** while reporting
+combinations such as **Alt+X**. Resetting the mode restores the default.
+Both levels leave committed input method text and pasted text unchanged.
+
 | Action | Shortcut |
 | --- | --- |
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |

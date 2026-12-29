@@ -73,13 +73,47 @@ fn control(code: i64) -> i64 {
     code
 }
 
-pub fn stroke(out: *Buffer, code: i64, mods: i64, application: bool) {
+fn extended(code: i64, mods: i64, level: i64) -> bool {
+    if level == 0 || mods == 0 { return false }
+    if code == 8 { return level == 2 && mods != ui.CTRL }
+    if code == 9 || code == 13 || (mods & ui.ALT) != 0 { return true }
+    if code > 126 { return (mods & ui.CTRL) != 0 }
+    let key = code as u8
+    // Level 1 preserves the usual control bytes. Ctrl+Shift+Minus
+    // arrives as Ctrl+Shift+_ and gets its own report, like Ctrl+Minus.
+    if level == 1 {
+        if (mods & ui.CTRL) == 0 || code == 27 || key == ' ' || key == '/' { return false }
+        if key >= '2' && key <= '8' { return false }
+        return key < '@' || (key == '_' && (mods & ui.SHIFT) != 0)
+    }
+    // Canvas supplies the shifted character. At level 2, distinguish
+    // Shift+letters and shifted brackets but keep e.g. Shift+1 as "!".
+    if mods == ui.SHIFT && key > ' ' { return (key >= 'A' && key <= 'Z') || key >= 'a' }
+    true
+}
+
+pub fn stroke_mode(out: *Buffer, code: i64, mods: i64, application: bool, level: i64) {
     if (mods & ui.SUPER) != 0 { return }
     if code > 0x10ffff { navigation(out, code, mods, application); return }
+    if extended(code, mods, level) {
+        append_string(out, "\x1b[27;")
+        append_int(out, modifier(mods))
+        push(out, ';')
+        append_int(out, code)
+        push(out, '~')
+        return
+    }
     if (mods & ui.ALT) != 0 { push(out, 27) }
     if code == 9 && (mods & ui.SHIFT) != 0 { append_string(out, "\x1b[Z"); return }
     if code == 8 { push(out, if (mods & ui.CTRL) != 0 { 8 } else { 127 }); return }
-    scalar(out, if (mods & ui.CTRL) != 0 { control(code) } else { code })
+    if (mods & ui.CTRL) != 0 {
+        // Level 1 includes the grave accent and shifted bracket keys.
+        scalar(out, if level == 1 && code >= 64 && code <= 126 { code & 31 } else { control(code) })
+    } else { scalar(out, code) }
+}
+
+pub fn stroke(out: *Buffer, code: i64, mods: i64, application: bool) {
+    stroke_mode(out, code, mods, application, 0)
 }
 
 // Reject embedded control bytes, including an injected bracket terminator.
