@@ -56,6 +56,23 @@ fn before(x: i64, y: i64, other_x: i64, other_y: i64) -> bool {
 // output. Remember just the next match, a wrap target and one pattern's
 // worth of coordinates, even when every cell on the screen matches.
 pub fn locate(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selection, newer: bool) -> Result {
+    scan(f, g, query, bytes, anchor, newer, 0)
+}
+
+// Find a zero-based match from the beginning, or count back from the end
+// for negative offsets. Any number of steps needs at most two passes.
+pub fn locate_offset(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, offset: i64) -> Result {
+    let start = zeroed(Selection)
+    let edge = locate(f, g, query, bytes, start, offset >= 0)
+    if edge.count <= 0 { return edge }
+    let index = (offset % edge.count + edge.count) % edge.count + 1
+    if index == edge.index { return edge }
+    var hit = scan(f, g, query, bytes, start, false, index)
+    hit.count = edge.count
+    hit
+}
+
+fn scan(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selection, newer: bool, target: i64) -> Result {
     var result = zeroed(Result)
     if bytes < 1 || bytes > LIMIT { return result }
     let size = prepare(f, query, bytes)
@@ -87,6 +104,11 @@ pub fn locate(f: *Finder, g: *grid.Grid, query: *u8, bytes: i64, anchor: Selecti
                 let hit = Selection { active: true, dragging: false, start_x: start.x, start_y: start.y,
                     end_x: x + cell.width as i64 - 1, end_y: y }
                 result.count += 1
+                if result.count == target {
+                    result.selected = hit
+                    result.index = target
+                    return result
+                }
                 if !newer || result.count == 1 { wrap = hit }
                 let ahead = if newer {
                     result.index == 0 && before(anchor.start_x, anchor.start_y, start.x, start.y)

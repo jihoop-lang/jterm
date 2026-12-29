@@ -160,6 +160,34 @@ exec dd bs=1 count=3 status=none of=result`])
     way.close(d)
 }
 
+// Submit a pasted query in the same keyboard batch and copy the oldest match.
+pub fn test_search_paste(ctx: *Context) {
+    headless(ctx, false)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", `stty -echo -icanon
+printf '한글 old\n한글 recent\n'
+exec dd bs=1 count=3 status=none of=result`])
+    term.wait_file("result", "")
+    let width = way.info(w).width
+    way.key(w, "Ctrl+Shift+f")
+    way.clipboard_set(d, "한글")
+    way.sync(w)
+    // Shift+Insert requests the clipboard. Shift+Return precedes its reply.
+    way.key(w, "Shift+Insert+Return")
+    way.wait_pixels(w, fn img => px.at(img, width, 15, 13) == design.ACCENT)
+    way.clipboard_set(d, "unchanged")
+    way.sync(w)
+    way.key(w, "Ctrl+Shift+c")
+    way.sync(w)
+    expect_equal(way.clipboard_get(d), "한글")
+    way.key(w, "Escape")
+    expect_equal(read(ctx, "result"), "")
+    term.line(w, "ok")
+    expect_equal(way.wait(w.app), 0)
+    expect_equal(read(ctx, "result"), "ok\n")
+    way.close(d)
+}
+
 // Navigate by mouse and arrow keys, cancel a press and dismiss Find on a narrow window.
 pub fn test_search_buttons(ctx: *Context) {
     headless(ctx, false)

@@ -239,6 +239,127 @@ pub fn test_capture(ctx: *Context) -> i64 {
     0
 }
 
+// Enter searches the completed query even when pressed before the clipboard reply.
+pub fn test_paste_enter(ctx: *Context) {
+    let t = terminal(ctx.mem)
+    let p = find.create(ctx.mem)
+    output(&t.grid, "한글 1\r\na\r\nb\r\nc\r\nd\r\n한글 2")
+    send(p, t, ui.Stroke('f', ui.CTRL | ui.SHIFT))
+    send(p, t, ui.Commit("한", 3))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    expect(!p.matched && !t.view.selected.active)
+    send(p, t, ui.Clipboard("글", 3))
+    expect(p.matched && equal(mem.as_c_string(p.status), "2/2"))
+    expect(copied(ctx.mem, &t.grid, t.view.selected, "한글"))
+    send(p, t, ui.Stroke(13, 0))
+    expect(equal(mem.as_c_string(p.status), "1/2") && t.grid.page.offset == 3)
+    send(p, t, ui.Stroke('a', ui.CTRL))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, ui.SHIFT))
+    send(p, t, ui.Clipboard("한글", 6))
+    expect(equal(mem.as_c_string(p.status), "1/2") && t.grid.page.offset == 3)
+    expect(t.queue.len == 0)
+}
+
+// Count repeated and reversed navigation across overlapping matches before a paste.
+pub fn test_paste_steps(ctx: *Context) {
+    let t = terminal(ctx.mem)
+    let p = find.create(ctx.mem)
+    output(&t.grid, "aaaaa")
+    send(p, t, ui.Stroke('f', ui.CTRL | ui.SHIFT))
+    p.field.paste = true
+    for i in 0..6 { send(p, t, ui.Stroke(ui.UP, 0)) }
+    send(p, t, ui.Clipboard("aa", 2))
+    expect(equal(mem.as_c_string(p.status), "3/4") && t.view.selected.start_x == 2)
+    send(p, t, ui.Stroke('a', ui.CTRL))
+    p.field.paste = true
+    send(p, t, ui.Stroke(ui.DOWN, 0))
+    send(p, t, ui.Stroke(13, ui.SHIFT))
+    send(p, t, ui.Stroke(ui.DOWN, 0))
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Clipboard("aa", 2))
+    expect(equal(mem.as_c_string(p.status), "2/4") && t.view.selected.start_x == 1)
+    send(p, t, ui.Stroke('a', ui.CTRL))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Stroke(ui.DOWN, 0))
+    send(p, t, ui.Clipboard("aa", 2))
+    expect(equal(mem.as_c_string(p.status), "1/4") && t.view.selected.start_x == 0)
+    send(p, t, ui.Stroke('a', ui.CTRL))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Clipboard("ab", 2))
+    expect(!p.matched && equal(mem.as_c_string(p.status), "No match"))
+    expect(t.queue.len == 0)
+}
+
+// Never search the old query on clipboard failure or replay a cancelled submission.
+pub fn test_paste_cancel(ctx: *Context) {
+    let t = terminal(ctx.mem)
+    let p = find.create(ctx.mem)
+    output(&t.grid, "abcd")
+    send(p, t, ui.Stroke('f', ui.CTRL | ui.SHIFT))
+    send(p, t, ui.Commit("a", 1))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Clipboard(null, 0))
+    expect(!p.matched && equal(mem.as_c_string(p.status), "No paste"))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Clipboard("b\n", 2))
+    expect(!p.matched && equal(mem.as_c_string(p.status), "Use one line"))
+    p.field.paste = true
+    send(p, t, ui.Clipboard("b", 1))
+    expect(!p.matched && equal(mem.as_c_string(p.field.input), "ab"))
+    p.field.paste = true
+    send(p, t, ui.Stroke(ui.DOWN, 0))
+    send(p, t, ui.Focus(false))
+    send(p, t, ui.Focus(true))
+    send(p, t, ui.Clipboard("c", 1))
+    p.field.paste = true
+    send(p, t, ui.Clipboard("c", 1))
+    expect(!p.matched && equal(mem.as_c_string(p.field.input), "abc"))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Stroke('u', ui.CTRL))
+    send(p, t, ui.Clipboard("d", 1))
+    expect(!p.matched && p.field.input.len == 0)
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Stroke(27, 0))
+    send(p, t, ui.Clipboard("a", 1))
+    expect(!p.active && !t.view.selected.active && t.queue.len == 0)
+}
+
+// Moving, replacing or composing in a query cancels its pending search.
+pub fn test_paste_edit(ctx: *Context) {
+    let t = terminal(ctx.mem)
+    let p = find.create(ctx.mem)
+    output(&t.grid, "한글")
+    send(p, t, ui.Stroke('f', ui.CTRL | ui.SHIFT))
+    send(p, t, ui.Commit("글", 3))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Stroke(ui.LEFT, 0))
+    send(p, t, ui.Clipboard("한", 3))
+    expect(!p.matched && p.status.len == 0)
+    send(p, t, ui.Stroke('u', ui.CTRL))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Commit("한", 3))
+    send(p, t, ui.Clipboard("글", 3))
+    expect(!p.matched && p.status.len == 0)
+    send(p, t, ui.Stroke('u', ui.CTRL))
+    p.field.paste = true
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Preedit("그", 3, 3, 3))
+    send(p, t, ui.Stroke(13, 0))
+    send(p, t, ui.Clipboard("한", 3))
+    expect(!p.matched && p.status.len == 0 && t.queue.len == 0)
+}
+
 // Edit a match in the middle and keep selection shortcuts local to the search field.
 pub fn test_edit() {
     let a = mem.arena()
