@@ -33,6 +33,9 @@ pub fn input(b: *Scrollbar, g: *grid.Grid, r: ui.Rect, e: ui.Event, enabled: boo
     }
     let hit = enabled && ui.contains(r, x, y)
     if hit != b.hot { b.hot = hit; *dirty = true }
+    // Motion may precede the PTY's first scroll. Remember the hover, but
+    // leave the empty margin available for ordinary text selection.
+    if g.page.history == 0 { b.held = false; return false }
     if !b.held && !(hit && press) { return false }
     *dirty = true
     if r.height == 0 { b.held = false; return true }
@@ -56,6 +59,7 @@ pub fn input(b: *Scrollbar, g: *grid.Grid, r: ui.Rect, e: ui.Event, enabled: boo
 }
 
 pub fn draw(w: *ui.Window, b: *Scrollbar, g: *grid.Grid, r: ui.Rect) -> bool {
+    if g.page.history == 0 { return true }
     let show = active(b)
     if !show && g.page.offset == 0 { return true }
     if r.height == 0 { return true }
