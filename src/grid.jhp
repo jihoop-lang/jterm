@@ -32,7 +32,10 @@ pub struct Cell {
 // Layout-only wraps keep the cursor or background beyond the last text.
 type Ending = HardBreak | TextWrap | LayoutWrap
 struct Row { cells: [WIDTH]Cell, ending: Ending, wrap_at: u16 }
-struct Saved { x: i64, y: i64, ink: Style, graphics: bool, wrap: bool }
+struct Saved {
+    x: i64, y: i64, ink: Style, wrap: bool
+    graphics: bool, g1_graphics: bool, shifted: bool
+}
 pub struct Page {
     lines: *Row, capacity: i64, top: i64, history: i64, offset: i64
     x: i64, y: i64, wrap: bool, saved: Saved, scrolls: i64
@@ -40,6 +43,8 @@ pub struct Page {
 pub struct Grid {
     cols: i64, rows: i64, page: Page, other: Page, alternate: bool, spare: *Row
     ink: Style, graphics: bool, last: Cell
+    // graphics designates G0. Shift Out selects G1 until the next Shift In.
+    private g1_graphics: bool, private shifted: bool
     upper: i64, lower: i64, tabs: [WIDTH]bool
     hidden: bool, cursor: i64, autowrap: bool, origin: bool, insert: bool
     app_keys: bool, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
@@ -214,6 +219,8 @@ fn defaults(g: *Grid) {
     g.origin = false
     g.insert = false
     g.graphics = false
+    g.g1_graphics = false
+    g.shifted = false
     g.last = zeroed(Cell)
     var i = 0
     while i < WIDTH { g.tabs[i] = i % 8 == 0; i += 1 }
@@ -238,7 +245,8 @@ pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
 
 fn save(g: *Grid) {
     let p = &g.page
-    p.saved = Saved { x: p.x, y: p.y, ink: g.ink, graphics: g.graphics, wrap: p.wrap }
+    p.saved = Saved { x: p.x, y: p.y, ink: g.ink, wrap: p.wrap,
+        graphics: g.graphics, g1_graphics: g.g1_graphics, shifted: g.shifted }
 }
 
 fn restore(g: *Grid) {
@@ -247,6 +255,8 @@ fn restore(g: *Grid) {
     p.y = clamp(p.saved.y, 0, g.rows - 1)
     g.ink = p.saved.ink
     g.graphics = p.saved.graphics
+    g.g1_graphics = p.saved.g1_graphics
+    g.shifted = p.saved.shifted
     p.wrap = p.saved.wrap && p.x == g.cols - 1
 }
 

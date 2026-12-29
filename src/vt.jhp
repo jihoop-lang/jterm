@@ -251,6 +251,7 @@ fn escape(g: *Grid, b: u8) {
         defaults(g)
         clear(g)
         save(g)
+        g.other.saved = g.page.saved
         g.page.history = 0
         g.page.offset = 0
     }
@@ -283,6 +284,7 @@ fn consume(g: *Grid, b: u8) {
     }
     if g.used > 0 && (b & 192) != 128 { put(g, "?", 1); g.used = 0 }
     if b == 27 { g.mode = ESCAPE; return }
+    if b == 14 || b == 15 { g.shifted = b == 14 }
     if b == 13 { g.page.x = 0; g.page.wrap = false }
     if b >= 10 && b <= 12 { newline(g) }
     if b == 8 { g.page.x = clamp(g.page.x - 1, 0, g.cols - 1); g.page.wrap = false }
@@ -291,6 +293,7 @@ fn consume(g: *Grid, b: u8) {
     if g.mode == ESCAPE { escape(g, b); return }
     if g.mode == CHARSET {
         if g.intermediate == '(' { g.graphics = b == '0' }
+        if g.intermediate == ')' { g.g1_graphics = b == '0' }
         g.mode = 0
         return
     }
@@ -307,7 +310,8 @@ fn consume(g: *Grid, b: u8) {
         else if b >= 64 { g.mode = 0; csi(g, b) }
         return
     }
-    if g.graphics {
+    let drawing = if g.shifted { g.g1_graphics } else { g.graphics }
+    if drawing {
         let s = graphic(b)
         if s != null { put(g, s, tui.expected_bytes(s[0])); return }
     }

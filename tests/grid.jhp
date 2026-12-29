@@ -164,6 +164,38 @@ pub fn test_graphics(ctx: *Context) -> i64 {
     0
 }
 
+// Draw G1 borders sent by screen and tmux, with UTF-8 and repeated shifts.
+pub fn test_shift_graphics(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 16, 3)
+    // enacs, smacs, four border cells, rmacs and an ASCII label.
+    send(&g, "\x1b(B\x1b)0\x0elqqk\x0fquit")
+    expect(has(&g, 0, 0, "┌") && has(&g, 1, 0, "─") && has(&g, 3, 0, "┐"))
+    expect(has(&g, 4, 0, "q") && has(&g, 7, 0, "t"))
+    send(&g, "\r\n\x0e\x0ex한x\x0f\x0fqq")
+    expect(has(&g, 0, 1, "│") && has(&g, 1, 1, "한") && has(&g, 3, 1, "│"))
+    expect(has(&g, 4, 1, "q") && g.page.x == 6)
+    // Redesignating the inactive set must leave the active one alone.
+    send(&g, "\r\n\x1b(0\x1b)Bq\x0eq\x1b)0q\x1b(Bq\x0fq")
+    expect(has(&g, 0, 2, "─") && has(&g, 1, 2, "q"))
+    expect(has(&g, 2, 2, "─") && has(&g, 3, 2, "─") && has(&g, 4, 2, "q"))
+}
+
+// Save both designations and the active shift with the cursor and restore ASCII on reset.
+pub fn test_restore_graphics(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 16, 2)
+    send(&g, "\x1b)0\x0e\x1b7\x0f\x1b(0\x1b)B\x1b8q\x0fq")
+    expect(has(&g, 0, 0, "─") && has(&g, 1, 0, "q"))
+    send(&g, "\x0e\x1b[?1049h\x0f\x1b(0\x1b)Bq\x1b[?1049lq\x0fq")
+    expect(has(&g, 2, 0, "─") && has(&g, 3, 0, "q"))
+    send(&g, "\x1b(0\x0e\x1bcq\x0eq\x0fq")
+    expect(has(&g, 0, 0, "q") && has(&g, 1, 0, "q") && has(&g, 2, 0, "q"))
+    // A reset also invalidates a cursor saved on the alternate screen.
+    send(&g, "\x1b[?1049h\x1b)0\x0e\x1b7\x1b[?1049l\x1bc\x1b[?1049h\x1b8q")
+    expect(has(&g, 0, 0, "q"))
+}
+
 // Reply to size and cursor queries and ignore control strings and bad input.
 pub fn test_control(ctx: *Context) -> i64 {
     var g = zeroed(Grid)
