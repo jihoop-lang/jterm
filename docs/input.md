@@ -65,6 +65,18 @@ Box drawings, blocks and Braille use cell geometry so adjacent lines meet
 at each zoom level. The terminal palette affects the first 16 ANSI colors.
 The remaining indexed colors and explicit RGB sequences keep their values.
 
+Programs can check the theme before choosing colors. The query
+`CSI ? 996 n` returns `CSI ? 997 ; 1 n` for the dark theme. OSC 10, 11
+and 12 report the default text, background and cursor colors even when
+an application has set different colors for the current text.
+
+For example, `OSC 11 ; ? BEL` returns `OSC 11 ; rgb:1919/1919/1818 BEL`.
+OSC 4 accepts palette indices from 0 through 255. A request such as
+`OSC 4 ; 1 ; ? ; 196 ; ? ST` gets two replies in order. Each response
+uses the same terminator as the request. Spaces here separate fields
+for readability. Queries are read-only. A batch with an invalid field
+or a color assignment gets no reply.
+
 ![ANSI syntax colors and a continuous box border in bat](@/gallery.png)
 
 The grid starts at 96 × 28 and supports up to 512 columns and 256 rows.

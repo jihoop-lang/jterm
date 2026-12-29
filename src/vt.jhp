@@ -13,6 +13,72 @@ fn palette(i: i64) -> i64 {
     (level(k / 36) << 16) | (level((k / 6) % 6) << 8) | level(k % 6)
 }
 
+// XTerm answers OSC color queries with 16-bit channels. Replicate each
+// byte so both endpoints of the 8-bit range stay exact.
+fn color_reply(reply: *mem.Buffer, code: i64, slot: i64, rgb: i64, bell: bool) {
+    mem.append_string(reply, "\x1b]")
+    mem.append_int(reply, code)
+    if code == 4 { mem.push(reply, ';'); mem.append_int(reply, slot) }
+    mem.append_string(reply, ";rgb:")
+    let digits = "0123456789abcdef"
+    for shift in [16, 8, 0] {
+        if shift != 16 { mem.push(reply, '/') }
+        let channel = rgb >> shift
+        for i in 0..2 {
+            mem.push(reply, digits[(channel >> 4) & 15])
+            mem.push(reply, digits[channel & 15])
+        }
+    }
+    if bell { mem.push(reply, 7) } else { mem.append_string(reply, "\x1b\\") }
+}
+
+// Accept query-only batches. OSC 4 alternates index and spec, while
+// OSC 10–12 advance to the next dynamic color after each spec.
+fn query_colors(reply: *mem.Buffer, text: str, bell: bool) -> bool {
+    var code = 0
+    var slot = -1
+    for i, field in split(text, ";") {
+        if i == 0 {
+            if field == "4" { code = 4 }
+            else if field == "10" { code = 10 }
+            else if field == "11" { code = 11 }
+            else if field == "12" { code = 12 }
+            else { return false }
+        } else if code == 4 && slot < 0 {
+            if field.len == 0 { return false }
+            slot = 0
+            for c in field {
+                if c < '0' || c > '9' { return false }
+                slot = slot * 10 + c as i64 - 48
+                if slot > 255 { return false }
+            }
+        } else {
+            // The longest single response is OSC 4;255 with an ST terminator.
+            if field != "?" || code > 12 || reply.len + 28 > 8192 { return false }
+            if code == 4 {
+                color_reply(reply, code, slot, palette(slot), bell)
+                slot = -1
+            } else {
+                let rgb = if code == 10 { FG } else if code == 11 { BG } else { d.ACCENT }
+                color_reply(reply, code, slot, rgb, bell)
+                code += 1
+            }
+        }
+    }
+    slot < 0
+}
+
+fn finish_string(g: *Grid, bell: bool) {
+    let t = &g.transfer
+    if t.kind != ']' || t.payload { finish_image(g); return }
+    let n = t.used
+    if t.rejected || n <= 0 || n >= t.header.len { return }
+    // Reject an incomplete or oversized batch as a whole, preserving
+    // replies already queued for other queries in this PTY read.
+    let before = g.reply.len
+    if !query_colors(g.reply, str(t.header[..n]), bell) { g.reply.len = before }
+}
+
 // Return the number of parameters consumed by a color, or zero on a
 // truncated sequence. ISO colon syntax can include a space ID before red.
 fn color(ink: *Style, params: []i64, grouped: bool) -> i64 {
@@ -128,6 +194,10 @@ fn report(g: *Grid, b: u8, v: i64) {
         else if g.prefix == 0 { mem.append_string(reply, "\x1b[?1;2c") }
     }
     if b == 'n' && v == 5 { mem.append_string(reply, "\x1b[0n") }
+    if b == 'n' && v == 996 && g.prefix == '?' && g.index == 0 {
+        // Both the standalone and embedded terminals use the dark canvas.
+        if reply.len + 9 <= 8192 { mem.append_string(reply, "\x1b[?997;1n") }
+    }
     if b == 'n' && v == 6 {
         mem.append_string(reply, if g.prefix == '?' { "\x1b[?" } else { "\x1b[" })
         mem.append_int(reply, g.page.y + 1 - (if g.origin { g.upper } else { 0 }))
@@ -272,8 +342,9 @@ fn consume(g: *Grid, b: u8) {
     if b == 24 || b == 26 { wire.reset(&g.transfer); g.mode = 0; g.used = 0; return }
     if g.mode == STRING || g.mode == STRING_ESC {
         if b == 7 || (g.mode == STRING_ESC && b == 92) {
+            if g.mode == STRING_ESC && b == 7 { g.transfer.rejected = true }
             g.mode = 0
-            finish_image(g)
+            finish_string(g, b == 7)
         } else {
             if g.mode == STRING_ESC { g.transfer.rejected = true }
             if b == 27 { g.mode = STRING_ESC }

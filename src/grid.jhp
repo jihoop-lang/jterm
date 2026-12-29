@@ -1,5 +1,6 @@
 import std.arena as mem
 import std.bytes { copy_bytes }
+import std.text { split }
 import tui
 import gui as ui
 import gui.design as d

@@ -83,6 +83,20 @@ fn kitty(g: *grid.Grid, a: *mem.Arena) -> i64 {
     0
 }
 
+// Answer color queries between Kitty chunks without consuming the pending pixels.
+pub fn test_color_interleave() -> i64 { with_grid(10, 3, color_interleave) }
+
+fn color_interleave(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    send(g, "\x1b_Ga=T,i=8,f=32,s=1,v=1,m=1;/wAA\x1b\\")
+    expect(g.transfer.more && g.art.count == 0)
+    send(g, "\x1b]11;?\x07\x1b]4;1;rgb:a/b/c\x07\x1b]4;196;?\x1b\\")
+    expect(g.transfer.more && g.art.count == 0)
+    send(g, "\x1b_Gm=0;/w==\x1b\\")
+    expect(!g.transfer.more && g.art.count == 1 && g.art.cost == 4)
+    expect(equal(mem.as_c_string(g.reply), "\x1b]11;rgb:1919/1919/1818\x07\x1b]4;196;rgb:ffff/0000/0000\x1b\\\x1b_Gi=8;OK\x1b\\"))
+    0
+}
+
 // Drop malformed and cancelled payloads and refuse file and shared memory transfers.
 pub fn test_rejected() -> i64 { with_grid(10, 3, rejected) }
 

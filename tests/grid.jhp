@@ -2,8 +2,10 @@ import "../src/grid.jhp" *
 import gui.design as d
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
+import std.string { view }
 import std.task { Context }
 import std.testing { expect, expect_equal }
+import std.text { join }
 
 fn send(g: *Grid, s: *u8) {
     var i = 0
@@ -99,6 +101,81 @@ pub fn test_color(ctx: *Context) -> i64 {
     send(&g, "\x1b[1mB\x1b[22;3mI\x1b[23;9mS\x1b[29mN")
     if r[6].flags != BOLD || r[7].flags != ITALIC || r[8].flags != STRIKE || r[9].flags != 0 { return 6 }
     0
+}
+
+// Reply with default colors despite active SGR, preserving the pending wrap and cursor.
+pub fn test_theme_queries(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 3, 2)
+    send(&g, "abc\x1b[1;34;43m\x1b]10;?;?;?\x1b")
+    expect_equal(g.reply.len, 0)
+    send(&g, "\\\x1b]11;?\x07\x1b[?996n\x1b[6n")
+    expect_equal(str(view(g.reply)), join(ctx.mem, [
+        "\x1b]10;rgb:f1f1/efef/e8e8\x1b\\",
+        "\x1b]11;rgb:1919/1919/1818\x1b\\",
+        "\x1b]12;rgb:ffff/7373/4949\x1b\\",
+        "\x1b]11;rgb:1919/1919/1818\x07",
+        "\x1b[?997;1n", "\x1b[1;3R"
+    ], ""))
+    expect(g.page.wrap && g.page.y == 0)
+    send(&g, "!")
+    expect(has(&g, 0, 1, "!"))
+    let cell = at(&g, 0, 1)
+    expect(cell.fg as i64 == d.BLUE && cell.bg as i64 == d.YELLOW && cell.flags == BOLD)
+}
+
+// Report ANSI, cube and grayscale slots in order with the original string terminator.
+pub fn test_palette_queries(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 2)
+    send(&g, "\x1b]4;1;?;196;?;232;?\x07")
+    expect_equal(str(view(g.reply)), join(ctx.mem, [
+        "\x1b]4;1;rgb:f5f5/8d8d/8080\x07",
+        "\x1b]4;196;rgb:ffff/0000/0000\x07",
+        "\x1b]4;232;rgb:0808/0808/0808\x07"
+    ], ""))
+    g.reply.len = 0
+    send(&g, "\x1b]4;000;?;16;?;255;?\x1b\\")
+    expect_equal(str(view(g.reply)), join(ctx.mem, [
+        "\x1b]4;0;rgb:2d2d/2d2d/2b2b\x1b\\",
+        "\x1b]4;16;rgb:0000/0000/0000\x1b\\",
+        "\x1b]4;255;rgb:eeee/eeee/eeee\x1b\\"
+    ], ""))
+}
+
+// Ignore color writes, partial batches, unsupported slots and cancelled strings.
+pub fn test_color_recovery(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 2)
+    send(&g, "A\x1b[5n")
+    let rejected: [12]*u8 = ["4;1;#112233", "4;0;?;2", "4;1;?;256;?", "4;1;?;2;blue", "4;;?", "4;+1;?",
+        "4;999999999999999999999999;?", "10;?;red", "11;rgb:f/f/f", "12;?;?", "13;?", "104;?"]
+    for bad in rejected {
+        send(&g, "\x1b]")
+        send(&g, bad)
+        send(&g, "\x07")
+    }
+    send(&g, "\x1b]10;?\x18\x1b]11;?\x1a\x1b]11;?\x1b\x07\x1b[996n\x1b[?996;1n")
+    send(&g, "\x1b]4")
+    for i in 0..256 { send(&g, ";1;?") }
+    send(&g, "\x07B\x1b]4;1;?\x07")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[0n\x1b]4;1;rgb:f5f5/8d8d/8080\x07"))
+    expect(has(&g, 0, 0, "A") && has(&g, 1, 0, "B"))
+}
+
+// Fit whole color batches into the reply budget and resume after a drain.
+pub fn test_color_budget(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 2)
+    let answer = "\x1b]4;1;rgb:f5f5/8d8d/8080\x1b\\"
+    for i in 0..200 { send(&g, "\x1b]4;1;?;1;?\x1b\\") }
+    // After 157 pairs only one of the next two replies would fit.
+    expect_equal(length(answer), 26)
+    expect_equal(g.reply.len, 157 * 52)
+    expect(equal_bytes(g.reply.data + g.reply.len - length(answer), answer, length(answer)))
+    g.reply.len = 0
+    send(&g, "\x1b]4;1;?\x1b\\")
+    expect(equal(mem.as_c_string(g.reply), answer))
 }
 
 // Follow the cursor through resizing, wrapping and scrollback rollover.
