@@ -201,6 +201,10 @@ PNG, JPEG, GIF, BMP, QOI, 정지 무손실 WebP를 표시합니다. 이미지는
 공간에 맞게 줄어들며 이전 출력으로 스크롤하면 다시 볼 수 있습니다.
 이미지 영역을 지우거나 그 위에 글자를 쓰면 해당 이미지가 화면에서 사라집니다.
 
+`--imgcat`은 파일 내용을 그대로 전송합니다. jterm은 OSC 1337로 받은 JPEG,
+PNG, 무손실 WebP의 EXIF 방향을 적용한 뒤 표시할 크기를 계산합니다.
+Kitty 프로토콜로 PNG를 자를 때는 송신자가 지정한 원본 픽셀 좌표를 유지합니다.
+
 * [iTerm2 인라인 파일](https://iterm2.com/documentation-images.html)은
   OSC 1337의 `File=inline=1`을 사용합니다. 너비와 높이를 칸 수, 픽셀(`px`),
   백분율 또는 `auto`로 지정합니다. 영역을 가득 채우려면 `preserveAspectRatio=0`을 쓰세요.
