@@ -76,8 +76,16 @@ line returns 2. An unavailable executable returns 126 or 127.
 
 ```sh
 ./jterm/out/jterm --font-size 20 -e bash
+./jterm/out/jterm --app-id org.example.build --title "Build log" -e bash
 ./jterm/out/jterm -- sh -c 'ls -la | less'
 ```
+
+The standalone terminal uses the Wayland application ID
+`io.github.jihoop-lang.jterm` and the title `jterm`. Use `--app-id` to
+place a session with a desktop rule and `--title` to recognize it in the
+window switcher. Put both options before `-e` or `--`. Use UTF-8, up to
+4,000 bytes per value, and a nonempty ID. Embedded terminals keep the
+host window's identity.
 
 The runtime needs x86-64 or AArch64 Linux, glibc 2.34 or later,
 `libxkbcommon.so.0`, a local Wayland session and a Vulkan 1.1

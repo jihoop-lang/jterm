@@ -2,6 +2,7 @@ import "../testing/fixture.jhp" { exists, terminal }
 import "../project.jhp" as manifest
 import std.task { Context, set_env, unset_env }
 import std.testing { expect, expect_command, AnyOutput, exact, includes }
+import std.text { repeat }
 
 // Emit image data without a display and reject invalid input before writing.
 pub fn test_imgcat(ctx: *Context) {
@@ -32,6 +33,21 @@ pub fn test_program(ctx: *Context) {
 // Reject an unsupported font size.
 pub fn test_size(ctx: *Context) {
     expect_command(ctx, [terminal(ctx), "--font-size", "49"], 2, AnyOutput, includes("Usage"))
+}
+
+// Reject missing, empty or malformed window options before opening a display.
+pub fn test_identity(ctx: *Context) {
+    let bin = terminal(ctx)
+    unset_env(ctx, "WAYLAND_SOCKET")
+    set_env(ctx, "WAYLAND_DISPLAY", format(ctx.mem, f"{ctx.tmp}/missing"))
+    expect_command(ctx, [bin, "--help"], 0, includes("io.github.jihoop-lang.jterm"), exact(""))
+    expect_command(ctx, [bin, "--app-id", ""], 2, exact(""), includes("Usage"))
+    for option in ["--app-id", "--title"] {
+        expect_command(ctx, [bin, option], 2, exact(""), includes("Usage"))
+        expect_command(ctx, [bin, option, "broken\xff"], 2, exact(""), includes("Usage"))
+        expect_command(ctx, [bin, option, repeat(ctx.mem, "가", 1334)], 2, exact(""), includes("Usage"))
+        expect_command(ctx, [bin, option, repeat(ctx.mem, "예제", 666)], 1, exact(""), includes("could not open a Wayland window"))
+    }
 }
 
 // Cancel the pending command if window creation fails.
