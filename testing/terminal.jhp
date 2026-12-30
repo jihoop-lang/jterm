@@ -1,12 +1,11 @@
 // Private Wayland helpers shared with the embedded terminal in Jem.
 import "../../jway/automation.jhp" as way
 import libjihoop.linux { os_millis, os_pause }
-import std.arena { Arena, arena, release }
+import std.arena { arena, release }
 import std.file
 import std.string { to_c, view }
 import std.task { getenv }
 import std.testing { expect_equal, fail }
-import std.text { trim, words }
 import std.vec
 
 pub fn wait_for_ms(description: str, timeout: i64, comptime ready: fn() -> bool) {
@@ -62,37 +61,4 @@ pub fn line(w: *way.Window, command: str) {
 pub fn finish(w: *way.Window) {
     line(w, "exit")
     expect_equal(way.wait(w.app), 0)
-}
-
-// Only inspect children of this window's interactive shell. Processes may
-// exit between reading their parent and opening their own proc entry.
-fn proc(mem: *Arena, path: str) -> str {
-    let data = file.read(mem, to_c(mem, path), 65536)
-    if data == null { return "" }
-    trim(str(view(data)))
-}
-
-fn children(mem: *Arena, pid: str) -> str {
-    proc(mem, format(mem, f"/proc/{pid}/task/{pid}/children"))
-}
-
-fn running(mem: *Arena, pid: i64, name: str) -> bool {
-    for shell in words(children(mem, format(mem, f"{pid}"))) {
-        for child in words(children(mem, shell)) {
-            if proc(mem, format(mem, f"/proc/{child}/comm")) == name { return true }
-        }
-    }
-    false
-}
-
-fn program_present(w: *way.Window, name: str) -> bool {
-    let mem = arena()
-    let result = running(mem, w.app.pid, name)
-    release(mem)
-    result
-}
-
-pub fn program(w: *way.Window, name: str, present: bool) {
-    let label = format(w.display.ctx.mem, f"program {name} present={present}")
-    wait_for(label, fn() => program_present(w, name) == present)
 }

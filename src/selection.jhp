@@ -43,9 +43,8 @@ fn expand_word(s: *Selection, g: *grid.Grid, kind: Part, step: i64) {
         }
         let c = grid.at(g, x, y)
         if c.width == 0 { continue }
-        // Ignore the unused column before a wide glyph wraps. Typed
-        // spaces have bytes and still separate two words.
-        if x == g.cols - 1 && c.bytes == 0 && grid.wrapped(g, y) { continue }
+        // Skip wide-glyph padding, but stop at a gap from a tab or cursor move.
+        if x == g.cols - 1 && grid.wrapped(g, y) && x >= grid.text_end(g, y) { continue }
         if part(c) != kind { return }
         if step < 0 { s.start_x = x; s.start_y = y }
         else { s.end_x = x + c.width as i64 - 1; s.end_y = y }
@@ -141,18 +140,15 @@ pub fn copy_selection(selected: Selection, g: *grid.Grid, out: *mem.Buffer) -> b
     while y <= s.end_y {
         var x = 0
         let begin = out.len
-        var last = begin
-        while x < g.cols {
+        let end = grid.text_end(g, y)
+        while x < end {
             let c = grid.at(g, x, y)
             if c.width != 0 && contains(s, x, y, c.width) {
                 if c.bytes == 0 { mem.push(out, 32) }
-                else { mem.append(out, &c.text[0], c.bytes); last = out.len }
+                else { mem.append(out, &c.text[0], c.bytes) }
             }
             x += 1
         }
-        // A wide cluster can leave an unused column at a soft break.
-        // Keep typed spaces on that line, but omit empty padding cells.
-        out.len = last
         if !grid.wrapped(g, y) || y == s.end_y {
             while out.len > begin && out.data[out.len - 1] == 32 { out.len -= 1 }
             if y != s.end_y { mem.push(out, 10) }

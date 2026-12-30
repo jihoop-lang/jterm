@@ -2,8 +2,10 @@ import "../src/grid.jhp" *
 import gui.design as d
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
+import std.string { view }
 import std.task { Context }
 import std.testing { expect, expect_equal }
+import std.text { join }
 
 fn send(g: *Grid, s: *u8) {
     var i = 0
@@ -101,6 +103,81 @@ pub fn test_color(ctx: *Context) -> i64 {
     0
 }
 
+// Reply with default colors despite active SGR, preserving the pending wrap and cursor.
+pub fn test_theme_queries(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 3, 2)
+    send(&g, "abc\x1b[1;34;43m\x1b]10;?;?;?\x1b")
+    expect_equal(g.reply.len, 0)
+    send(&g, "\\\x1b]11;?\x07\x1b[?996n\x1b[6n")
+    expect_equal(str(view(g.reply)), join(ctx.mem, [
+        "\x1b]10;rgb:f1f1/efef/e8e8\x1b\\",
+        "\x1b]11;rgb:1919/1919/1818\x1b\\",
+        "\x1b]12;rgb:ffff/7373/4949\x1b\\",
+        "\x1b]11;rgb:1919/1919/1818\x07",
+        "\x1b[?997;1n", "\x1b[1;3R"
+    ], ""))
+    expect(g.page.wrap && g.page.y == 0)
+    send(&g, "!")
+    expect(has(&g, 0, 1, "!"))
+    let cell = at(&g, 0, 1)
+    expect(cell.fg as i64 == d.BLUE && cell.bg as i64 == d.YELLOW && cell.flags == BOLD)
+}
+
+// Report ANSI, cube and grayscale slots in order with the original string terminator.
+pub fn test_palette_queries(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 2)
+    send(&g, "\x1b]4;1;?;196;?;232;?\x07")
+    expect_equal(str(view(g.reply)), join(ctx.mem, [
+        "\x1b]4;1;rgb:f5f5/8d8d/8080\x07",
+        "\x1b]4;196;rgb:ffff/0000/0000\x07",
+        "\x1b]4;232;rgb:0808/0808/0808\x07"
+    ], ""))
+    g.reply.len = 0
+    send(&g, "\x1b]4;000;?;16;?;255;?\x1b\\")
+    expect_equal(str(view(g.reply)), join(ctx.mem, [
+        "\x1b]4;0;rgb:2d2d/2d2d/2b2b\x1b\\",
+        "\x1b]4;16;rgb:0000/0000/0000\x1b\\",
+        "\x1b]4;255;rgb:eeee/eeee/eeee\x1b\\"
+    ], ""))
+}
+
+// Ignore color writes, partial batches, unsupported slots and cancelled strings.
+pub fn test_color_recovery(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 2)
+    send(&g, "A\x1b[5n")
+    let rejected: [12]*u8 = ["4;1;#112233", "4;0;?;2", "4;1;?;256;?", "4;1;?;2;blue", "4;;?", "4;+1;?",
+        "4;999999999999999999999999;?", "10;?;red", "11;rgb:f/f/f", "12;?;?", "13;?", "104;?"]
+    for bad in rejected {
+        send(&g, "\x1b]")
+        send(&g, bad)
+        send(&g, "\x07")
+    }
+    send(&g, "\x1b]10;?\x18\x1b]11;?\x1a\x1b]11;?\x1b\x07\x1b[996n\x1b[?996;1n")
+    send(&g, "\x1b]4")
+    for i in 0..256 { send(&g, ";1;?") }
+    send(&g, "\x07B\x1b]4;1;?\x07")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[0n\x1b]4;1;rgb:f5f5/8d8d/8080\x07"))
+    expect(has(&g, 0, 0, "A") && has(&g, 1, 0, "B"))
+}
+
+// Fit whole color batches into the reply budget and resume after a drain.
+pub fn test_color_budget(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 2)
+    let answer = "\x1b]4;1;rgb:f5f5/8d8d/8080\x1b\\"
+    for i in 0..200 { send(&g, "\x1b]4;1;?;1;?\x1b\\") }
+    // After 157 pairs only one of the next two replies would fit.
+    expect_equal(length(answer), 26)
+    expect_equal(g.reply.len, 157 * 52)
+    expect(equal_bytes(g.reply.data + g.reply.len - length(answer), answer, length(answer)))
+    g.reply.len = 0
+    send(&g, "\x1b]4;1;?\x1b\\")
+    expect(equal(mem.as_c_string(g.reply), answer))
+}
+
 // Follow the cursor through resizing, wrapping and scrollback rollover.
 pub fn test_history(ctx: *Context) -> i64 {
     var g = zeroed(Grid)
@@ -138,6 +215,93 @@ pub fn test_alternate(ctx: *Context) -> i64 {
     0
 }
 
+// Restore origin with the cursor, but keep unrelated input and display modes live.
+pub fn test_saved_origin(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 12, 9)
+    let saves: [3]*u8 = ["\x1b7", "\x1b[s", "\x1b[?1048h"]
+    let restores: [3]*u8 = ["\x1b8", "\x1b[u", "\x1b[?1048l"]
+    for i in 0..3 {
+        send(&g, "\x1bc\x1b[3;7r\x1b[?6h\x1b[2;4H\x1b[32m")
+        send(&g, saves[i])
+        send(&g, "\x1b[?6;7;25l\x1b[4h\x1b[0m")
+        send(&g, restores[i])
+        expect(g.origin && !g.autowrap && g.hidden && g.insert)
+        send(&g, "\x1b[6nQ\x1b[H!")
+        expect(equal(mem.as_c_string(g.reply), "\x1b[2;4R"))
+        expect(has(&g, 3, 3, "Q") && at(&g, 3, 3).fg as i64 == d.GREEN)
+        expect(has(&g, 0, 2, "!"))
+        g.reply.len = 0
+        send(&g, "\x1b[?6l\x1b[1;2H")
+        send(&g, saves[i])
+        send(&g, "\x1b[?6h")
+        send(&g, restores[i])
+        expect(!g.origin && g.page.y == 0 && g.page.x == 1)
+    }
+}
+
+// A saved row is absolute. Clamp it to the current scroll region if the margins moved.
+pub fn test_restore_margins(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 12, 14)
+    send(&g, "\x1b[3;7r\x1b[?6h\x1b[2;5H\x1b7\x1b[4;9r\x1b8\x1b[6nA")
+    expect(has(&g, 4, 3, "A"))
+    send(&g, "\x1b[10;14r\x1b8\x1b[6nB")
+    expect(has(&g, 4, 9, "B"))
+    send(&g, "\x1b[4;6H\x1b7\x1b[2;5r\x1b8\x1b[6nC")
+    expect(has(&g, 5, 4, "C"))
+    expect(equal(mem.as_c_string(g.reply), "\x1b[1;5R\x1b[1;5R\x1b[4;6R"))
+    resize(&g, 4, 2)
+    send(&g, "\x1b[?6l\x1b8")
+    expect(g.origin && g.page.y >= 0 && g.page.y < 2 && g.page.x >= 0 && g.page.x < 4)
+}
+
+// Alternate screens share the live cursor and scrolling margins. Mode 1049 also saves and restores.
+pub fn test_page_cursor(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 16, 10)
+    send(&g, "\x1b[3;8r\x1b[?6h\x1b[3;7H\x1b[?1049h\x1b[6nZ")
+    expect(g.alternate && has(&g, 6, 4, "Z") && g.upper == 2 && g.lower == 7)
+    send(&g, "\x1b[?6l\x1b[2;4H\x1b[?1049h\x1b[H\x1b8\x1b[6n")
+    send(&g, "\x1b[?1049l\x1b[6nQ\x1b[?1049l\x1b[6n")
+    expect(g.origin && !g.alternate && has(&g, 6, 4, "Q"))
+    expect(equal(mem.as_c_string(g.reply), "\x1b[3;7R\x1b[2;4R\x1b[3;7R\x1b[3;7R"))
+    send(&g, "\x1b[?47h\x1b[2;3H\x1b[?47l!")
+    expect(has(&g, 2, 3, "!"))
+    send(&g, "\x1b[?1047h\x1b[1;2H\x1b[?1047lx")
+    expect(has(&g, 1, 2, "x"))
+}
+
+// Keep alternate text on a plain switch. Clear it on 1047 exit, 1049 entry and a full reset.
+pub fn test_page_clear(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 9, 3)
+    send(&g, "p\x1b[?47h\x1b[H한\x1b[?47l\x1b[?1047h")
+    expect(has(&g, 0, 0, "한"))
+    send(&g, "\x1b[?1047l\x1b[?47h")
+    expect(has(&g, 0, 0, "") && at(&g, 1, 0).width == 1)
+    send(&g, "\x1b[Halt\x1b[?47l\x1b[?1049h")
+    expect(has(&g, 0, 0, ""))
+    send(&g, "\x1b[Htest\x1b[?6h\x1b7\x1bc")
+    expect(!g.alternate && !g.origin && has(&g, 0, 0, ""))
+    send(&g, "\x1b[?47h\x1b8")
+    expect(!g.origin && g.page.x == 0 && g.page.y == 0 && has(&g, 0, 0, ""))
+}
+
+// Preserve a wrap pending at the right edge across wrap toggles and cursor restoration.
+pub fn test_pending_wrap(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 4, 4)
+    send(&g, "1234\x1b[?7l\x1b[?7hA")
+    expect(has(&g, 0, 1, "A") && wrapped(&g, 0))
+    send(&g, "234\x1b[?1049hB")
+    expect(has(&g, 3, 1, "B") && !wrapped(&g, 1))
+    send(&g, "\x1b[?1049lC")
+    expect(has(&g, 0, 2, "C") && wrapped(&g, 1))
+    send(&g, "234\x1b[?47hD")
+    expect(has(&g, 0, 3, "D"))
+}
+
 // Preserve wide cells and neighbouring rows during line and character edits.
 pub fn test_editing(ctx: *Context) -> i64 {
     var g = zeroed(Grid)
@@ -164,6 +328,38 @@ pub fn test_graphics(ctx: *Context) -> i64 {
     0
 }
 
+// Draw G1 borders sent by screen and tmux, with UTF-8 and repeated shifts.
+pub fn test_shift_graphics(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 16, 3)
+    // enacs, smacs, four border cells, rmacs and an ASCII label.
+    send(&g, "\x1b(B\x1b)0\x0elqqk\x0fquit")
+    expect(has(&g, 0, 0, "┌") && has(&g, 1, 0, "─") && has(&g, 3, 0, "┐"))
+    expect(has(&g, 4, 0, "q") && has(&g, 7, 0, "t"))
+    send(&g, "\r\n\x0e\x0ex한x\x0f\x0fqq")
+    expect(has(&g, 0, 1, "│") && has(&g, 1, 1, "한") && has(&g, 3, 1, "│"))
+    expect(has(&g, 4, 1, "q") && g.page.x == 6)
+    // Redesignating the inactive set must leave the active one alone.
+    send(&g, "\r\n\x1b(0\x1b)Bq\x0eq\x1b)0q\x1b(Bq\x0fq")
+    expect(has(&g, 0, 2, "─") && has(&g, 1, 2, "q"))
+    expect(has(&g, 2, 2, "─") && has(&g, 3, 2, "─") && has(&g, 4, 2, "q"))
+}
+
+// Save both designations and the active shift with the cursor and restore ASCII on reset.
+pub fn test_restore_graphics(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 16, 2)
+    send(&g, "\x1b)0\x0e\x1b7\x0f\x1b(0\x1b)B\x1b8q\x0fq")
+    expect(has(&g, 0, 0, "─") && has(&g, 1, 0, "q"))
+    send(&g, "\x0e\x1b[?1049h\x0f\x1b(0\x1b)Bq\x1b[?1049lq\x0fq")
+    expect(has(&g, 2, 0, "─") && has(&g, 3, 0, "q"))
+    send(&g, "\x1b(0\x0e\x1bcq\x0eq\x0fq")
+    expect(has(&g, 0, 0, "q") && has(&g, 1, 0, "q") && has(&g, 2, 0, "q"))
+    // A reset also invalidates a cursor saved on the alternate screen.
+    send(&g, "\x1b[?1049h\x1b)0\x0e\x1b7\x1b[?1049l\x1bc\x1b[?1049h\x1b8q")
+    expect(has(&g, 0, 0, "q"))
+}
+
 // Reply to size and cursor queries and ignore control strings and bad input.
 pub fn test_control(ctx: *Context) -> i64 {
     var g = zeroed(Grid)
@@ -177,6 +373,137 @@ pub fn test_control(ctx: *Context) -> i64 {
     send(&g, "\x1bc")
     if g.page.x != 0 || g.page.y != 0 || g.mouse != 0 || !has(&g, 1, 0, "") { return 4 }
     0
+}
+
+// Negotiate xterm key reports one byte at a time without styling text or moving the cursor.
+pub fn test_modified_keys(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 5, 2)
+    send(&g, "\x1b[4mABCDE\x1b[?4m\x1b[>4;2m\x1b[?4m\x1b[6n")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[>4;0m\x1b[>4;2m\x1b[1;5R"))
+    expect(g.page.wrap && g.modify_keys == 2)
+    send(&g, "F")
+    expect(has(&g, 0, 1, "F") && (at(&g, 0, 1).flags & UNDERLINE) != 0)
+    g.reply.len = 0
+    send(&g, "\x1b[0m\x1b[>0m\x1b[>4;3m\x1b[>4:1m\x1b[>4;1;2m\x1b[>4;1n\x1b[4>m")
+    send(&g, "\x1b[?1m\x1b[?4;1m\x1b[?1049h\x1b[?4m\x1b[?1049l")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[>4;2m"))
+    expect_equal(g.modify_keys, 2)
+    let resets: [6]*u8 = ["\x1b[>4m", "\x1b[>4;m", "\x1b[>4;0m", "\x1b[>m", "\x1b[>4n", "\x1bc"]
+    for reset in resets {
+        send(&g, "\x1b[>4;1m")
+        expect_equal(g.modify_keys, 1)
+        send(&g, reset)
+        expect_equal(g.modify_keys, 0)
+    }
+}
+
+// Answer live mode queries across PTY reads without touching style or pending wrap.
+pub fn test_mode_queries(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 4, 3)
+    send(&g, "\x1b[32m1234\x1b[?1$p\x1b[?7$p\x1b[?25$p\x1b[?2004$p\x1b[4$p\x1b[6n")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?1;2$y\x1b[?7;1$y\x1b[?25;1$y\x1b[?2004;2$y\x1b[4;2$y\x1b[1;4R"))
+    expect(g.page.wrap && !g.insert && !g.app_keys && !g.bracketed && !g.hidden)
+    send(&g, "Q")
+    expect(has(&g, 0, 1, "Q") && at(&g, 0, 1).fg as i64 == d.GREEN)
+    g.reply.len = 0
+    send(&g, "\x1b[?1;6;1004;2004h\x1b[?7;25l\x1b[4h")
+    send(&g, "\x1b[4$p\x1b[?1$p\x1b[?6$p\x1b[?7$p\x1b[?25$p\x1b[?1004$p\x1b[?2004$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[4;1$y\x1b[?1;1$y\x1b[?6;1$y\x1b[?7;2$y\x1b[?25;2$y\x1b[?1004;1$y\x1b[?2004;1$y"))
+    g.reply.len = 0
+    send(&g, "\x1bc\x1b[?25$p\x1b[?2004$p\x1b[4$p\x1b[?6$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?25;1$y\x1b[?2004;2$y\x1b[4;2$y\x1b[?6;2$y"))
+}
+
+// Mouse tracking modes are exclusive. All alternate screen commands describe one active page.
+pub fn test_mode_aliases(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 9, 3)
+    send(&g, "main\x1b[?1049h\x1b[?47$p\x1b[?1047$p\x1b[?1049$p\x1b[?1049l\x1b[?47$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?47;1$y\x1b[?1047;1$y\x1b[?1049;1$y\x1b[?47;2$y"))
+    expect(!g.alternate && has(&g, 0, 0, "m") && g.page.x == 4)
+    g.reply.len = 0
+    send(&g, "\x1b[?1000h\x1b[?1000$p\x1b[?1002;1006h\x1b[?1000$p\x1b[?1002$p")
+    send(&g, "\x1b[?1003h\x1b[?1002$p\x1b[?1003$p\x1b[?1006$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?1000;1$y\x1b[?1000;2$y\x1b[?1002;1$y\x1b[?1002;2$y\x1b[?1003;1$y\x1b[?1006;1$y"))
+}
+
+// A batch can span PTY reads. Input modes and device replies stay live throughout.
+pub fn test_synchronized_output(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 9, 3)
+    send(&g, "old\x1b[?2026$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2026;2$y"))
+    g.reply.len = 0
+    let batch: *u8 = "\x1b[?2026h\r한\x1b[?1;2026h\x1b[?2026$p\x1b[6n"
+    for i in 0..length(batch) { expect(!feed(&g, batch + i, 1)) }
+    expect(g.app_keys && has(&g, 0, 0, "한"))
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2026;1$y\x1b[1;3R"))
+    g.reply.len = 0
+    let finish: *u8 = "글\x1b[?2026l\x1b[?2026$p"
+    expect(feed(&g, finish, length(finish)))
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2026;2$y"))
+    expect(has(&g, 2, 0, "글"))
+}
+
+// A close and the next open may arrive in one read. Reflow, reset and EOF publish pending text.
+pub fn test_sync_lifetime(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 3)
+    let first: *u8 = "A\x1b[?2026h\rB"
+    expect(feed(&g, first, length(first)))
+    expect(has(viewport(&g), 0, 0, "A"))
+    let deadline = g.sync_until
+    send(&g, "\x1b[?2026h")
+    expect(g.sync_until == deadline && has(viewport(&g), 0, 0, "A"))
+    let second: *u8 = "\x1b[?2026l\x1b[?2026h\rC"
+    expect(feed(&g, second, length(second)))
+    expect(has(viewport(&g), 0, 0, "B") && has(&g, 0, 0, "C"))
+    resize(&g, 4, 3)
+    expect(g.sync_until == 0 && has(viewport(&g), 0, 0, "C"))
+    send(&g, "\x1b[?2026h\x1b[?1049h\x1b[H한\x1bc")
+    expect(g.sync_until == 0 && !g.alternate && has(viewport(&g), 0, 0, ""))
+    send(&g, "\x1b[?2026h한\x1b[?202")
+    finish_input(&g)
+    expect(g.sync_until == 0 && g.mode == 0 && has(viewport(&g), 0, 0, "한"))
+}
+
+// A saved viewport follows the ring offset at the start of the batch, including scrollback.
+pub fn test_sync_scrollback(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 6, 3)
+    send(&g, "A\r\nB\r\nC\r\nD")
+    g.page.offset = 1
+    send(&g, "\x1b[?2026h\r\nE\r\nF\x1b[?1049h\x1b[Hx")
+    let shown = viewport(&g)
+    expect(!shown.alternate && shown.page.offset == 1)
+    expect(has(shown, 0, -1, "A") && has(shown, 0, 0, "B") && has(shown, 0, 1, "C"))
+    send(&g, "\x1b[?2026l")
+    expect(viewport(&g).alternate && has(viewport(&g), 0, 0, "x"))
+}
+
+// Distinguish unknown modes from malformed queries and never return half a reply.
+pub fn test_mode_limits(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 5, 3)
+    send(&g, "\x1b[?$p\x1b[?1;6$p\x1b[?2:5$p\x1b[>25$p\x1b[??25$p\x1b[0?25$p")
+    send(&g, "\x1b[?25$$p\x1b[?2$5p\x1b[?25$p\x1b[?999999$p\x1b[?25$\x18A")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?25;1$y"))
+    expect(has(&g, 0, 0, "A"))
+    g.reply.len = 0
+    send(&g, "\x1b[25$p\x1b[?4$p\x1b[?65535$p\x1b[?00001$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[25;0$y\x1b[?4;0$y\x1b[?65535;0$y\x1b[?1;2$y"))
+    g.reply.len = 0
+    for i in 0..1025 { send(&g, "\x1b[?7$p") }
+    expect_equal(g.reply.len, 8192)
+    expect(equal_bytes(g.reply.data + 8184, "\x1b[?7;1$y", 8))
+    g.reply.len = 8184
+    send(&g, "\x1b[?2004$p")
+    expect_equal(g.reply.len, 8184)
+    g.reply.len = 0
+    send(&g, "\x1b[?2004$p")
+    expect(equal(mem.as_c_string(g.reply), "\x1b[?2004;2$y"))
 }
 
 // Set and clear custom stops and clamp repeated tabs to the two margins.
@@ -266,4 +593,57 @@ pub fn test_reflow(ctx: *Context) -> i64 {
     send(&g, "\x1b8S")
     if !has(&g, 2, 3, "S") { return 5 }
     0
+}
+
+// Keep tab stops and cursor movement as interior columns through repeated resizes.
+pub fn test_gaps(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 12, 4)
+    send(&g, "a\tb\x1b7\r\nX\x1b[2C한")
+    for cols in [4, 3, 5, 12] { resize(&g, cols, 4) }
+    expect(has(&g, 8, 0, "b"))
+    expect(has(&g, 3, 1, "한"))
+    expect(g.page.y == 1 && g.page.x == 5)
+    send(&g, "\x1b8!")
+    expect(has(&g, 9, 0, "!"))
+}
+
+// Keep an unwritten cursor column when it lands exactly on a resized margin.
+pub fn test_gap_cursor(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 12, 5)
+    send(&g, "a\t\x1b7\r\nb\t")
+    resize(&g, 4, 5)
+    resize(&g, 12, 5)
+    send(&g, "Y\x1b8X")
+    expect(has(&g, 8, 1, "Y"))
+    expect(has(&g, 8, 0, "X"))
+}
+
+// Keep the first visible scrollback row when its first character starts a new wrap.
+pub fn test_reflow_anchor(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 3)
+    send(&g, "abcdefghijklmnop\r\nQ\r\nR\r\nS")
+    g.page.offset = 1
+    expect(has(&g, 0, -g.page.offset, "i"))
+    for cols in [4, 8] {
+        resize(&g, cols, 3)
+        expect(has(&g, 0, -g.page.offset, "i"))
+        expect(has(&g, 0, 2, "S"))
+    }
+}
+
+// Keep history off the live screen when empty rows below the cursor leave room.
+pub fn test_reflow_screen(ctx: *Context) {
+    var g = zeroed(Grid)
+    init(&g, ctx.mem, 8, 3)
+    send(&g, "abcdefg한글\r\nQ\r\nR\x1b[2H\x1b[J\x1b[H")
+    expect(has(&g, 0, 0, "한"))
+    for cols in [4, 8] {
+        resize(&g, cols, 3)
+        expect(has(&g, 0, 0, "한") && has(&g, 2, 0, "글"))
+        expect_equal(g.page.y, 0)
+        expect_equal(g.page.offset, 0)
+    }
 }

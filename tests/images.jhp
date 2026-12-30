@@ -5,7 +5,10 @@ import "../src/base64.jhp" as base64
 import gui as ui
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
-import std.testing { expect, expect_equal }
+import std.testing { expect, expect_equal, expect_command, exact }
+import std.string { from_c, view as bytes_view }
+import std.task { Context, write }
+import "../testing/fixture.jhp" { terminal }
 
 // A 2 × 2 PNG with an opaque red and a fully transparent blue corner.
 fn png() -> *u8 {
@@ -83,6 +86,20 @@ fn kitty(g: *grid.Grid, a: *mem.Arena) -> i64 {
     0
 }
 
+// Answer color queries between Kitty chunks without consuming the pending pixels.
+pub fn test_color_interleave() -> i64 { with_grid(10, 3, color_interleave) }
+
+fn color_interleave(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    send(g, "\x1b_Ga=T,i=8,f=32,s=1,v=1,m=1;/wAA\x1b\\")
+    expect(g.transfer.more && g.art.count == 0)
+    send(g, "\x1b]11;?\x07\x1b]4;1;rgb:a/b/c\x07\x1b]4;196;?\x1b\\")
+    expect(g.transfer.more && g.art.count == 0)
+    send(g, "\x1b_Gm=0;/w==\x1b\\")
+    expect(!g.transfer.more && g.art.count == 1 && g.art.cost == 4)
+    expect(equal(mem.as_c_string(g.reply), "\x1b]11;rgb:1919/1919/1818\x07\x1b]4;196;rgb:ffff/0000/0000\x1b\\\x1b_Gi=8;OK\x1b\\"))
+    0
+}
+
 // Drop malformed and cancelled payloads and refuse file and shared memory transfers.
 pub fn test_rejected() -> i64 { with_grid(10, 3, rejected) }
 
@@ -128,6 +145,7 @@ fn margins(g: *grid.Grid, a: *mem.Arena) -> i64 {
     grid.resize(g, 4, 7)
     if g.page.y != 4 || g.page.x != 3 || !g.page.wrap { return 3 }
     send(g, "B")
+    if grid.text_end(g, 4) != 0 { return 9 }
     grid.resize(g, 10, 7)
     if g.art.count != 1 || g.art.placements[0].y != 0 || g.page.y != 5 || grid.at(g, 0, 5).text[0] != 'B' { return 4 }
     send(g, "\x1bc\x1b[3;5r\x1b[H")
@@ -189,6 +207,31 @@ fn placements(g: *grid.Grid, a: *mem.Arena) -> i64 {
     0
 }
 
+// Replaced images remain owned by the saved frame until it is published.
+pub fn test_sync_storage() -> i64 { with_grid(10, 4, sync_storage) }
+
+fn sync_storage(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    send(g, "\x1b_Ga=T,f=24,s=1,v=1,i=5,p=1;/wAA\x1b\\")
+    send(g, "\x1b_Ga=p,i=5,p=2;\x1b\\\x1b_Ga=T,f=24,s=1,v=1;AP8A\x1b\\")
+    expect_equal(g.art.count, 3)
+    send(g, "\x1b[?2026h\x1b_Ga=d,d=A\x1b\\")
+    let old = grid.viewport(g).art
+    expect(old.count == 3 && old.cost == 8 && g.art.count == 0 && g.art.cost == 0)
+    expect(old.placements[0].source == old.placements[1].source)
+    expect(old.placements[0].source.raw[0] == 255 && old.placements[2].source.raw[1] == 255)
+    // Reusing the same live slot repeatedly must not replace the saved picture.
+    for i in 0..35 { send(g, "\x1b_Ga=T,f=24,s=1,v=1,C=1,i=5;AAD/\x1b\\") }
+    expect(old.placements[0].source.raw[0] == 255 && g.art.placements[0].source.raw[2] == 255)
+    let room = 64 * 1024 * 1024 - old.cost - g.art.cost
+    expect(pictures.fits_frame(g.art, room) && !pictures.fits_frame(g.art, room + 1))
+    send(g, "\x1b[?2026l")
+    expect(old.count == 0 && old.cost == 0 && g.art.count == 1 && g.art.cost == 4)
+    send(g, "\x1b[?2026h\x1b_Ga=d,d=A\x1b\\")
+    grid.finish_input(g)
+    expect(old.count == 0 && old.cost == 0 && g.art.count == 0)
+    0
+}
+
 // Evict old images, clear the page and close during a transfer.
 pub fn test_quota() -> i64 { with_grid(10, 3, quota) }
 
@@ -213,6 +256,35 @@ fn pixel(w: *ui.Window, x: i64, y: i64) -> i64 {
     let data = ui.read_pixels(w) as *u32
     if data == null { return -1 }
     data[y*w.pixels_w+x] as i64 & 0xffffff
+}
+
+// A host repaint can arrive after the program has deleted its old picture.
+pub fn sync_drawing() -> i64 { with_grid(16, 5, sync_offscreen) }
+
+fn sync_offscreen(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    var w = zeroed(ui.Window)
+    if !ui.offscreen(&w, 220, 180) { return 1 }
+    let result = sync_draw(&w, g, a)
+    grid.release_images(g)
+    ui.close(&w)
+    result
+}
+
+fn sync_draw(w: *ui.Window, g: *grid.Grid, a: *mem.Arena) -> i64 {
+    var v = zeroed(view.View)
+    view.set_size(&v, 17)
+    v.area = ui.rect(17, 29, 188, 139)
+    v.pending = mem.buffer(a)
+    send(g, "\x1b[?25l\x1b_Ga=T,C=1,f=24,s=1,v=1,i=1;/wAA\x1b\\")
+    if !ui.clear(w, 0) || !view.paint(w, &v, g) || !ui.present(w) { return 2 }
+    let red = g.art.placements[0].source.player.current
+    send(g, "\x1b[?2026h\x1b_Ga=T,C=1,f=24,s=1,v=1,i=1;AAD/\x1b\\")
+    if !ui.clear(w, 0) || !view.paint(w, &v, g) || !ui.present(w) { return 3 }
+    if pixel(w, 31, 41) != 0xff0000 { return 4 }
+    send(g, "\x1b[?2026l")
+    if !ui.clear(w, 0) || ui.image(w, red, v.area) || !view.paint(w, &v, g) || !ui.present(w) { return 5 }
+    if pixel(w, 31, 41) != 0x0000ff { return 6 }
+    0
 }
 
 pub fn drawing() -> i64 { with_grid(16, 5, offscreen) }
@@ -250,4 +322,47 @@ fn draw(w: *ui.Window, g: *grid.Grid, a: *mem.Arena) -> i64 {
     send(g, "\x1bc")
     if ui.image(w, original, v.area) { return 6 }
     0
+}
+
+// The image package's 2 by 10 RGBA row fixture with a clockwise eXIf quarter turn.
+fn rotated() -> *u8 {
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAAKCAYAAACe5Y9JAAAAKGVYSWZNTQAqAAAACgAAAAIBAwADAAAAAQABAAABEgADAAAAAQAGAAAAAAAAUT1ygQAAAABJREFUNa8GHgAAAANJREFUeJxjqmeCvgAAAABJREFUNa8GHgAAAERJREFUYVD1yrcFAgZhi9imgNJZ+xnVvAumgkSYhKGA2cApNF0DCFhgIgxF0/c8XH/lpxxj66rzX1AVxxe1iGtorNAAAOOdFuHVHaDiAAAAAElEQVQ1rwYeAAAAAElFTkSuQmCC"
+}
+
+// Apply metadata before OSC 1337 sizing, but preserve Kitty crop coordinates in the stored PNG.
+pub fn test_orientation() -> i64 { with_grid(20, 8, orientation) }
+
+fn orientation(g: *grid.Grid, a: *mem.Arena) -> i64 {
+    send(g, "\x1b]1337;File=inline=1;width=100px:")
+    send(g, rotated())
+    send(g, "\x07")
+    if g.art.count != 1 { return 1 }
+    let photo = &g.art.placements[0]
+    if photo.source.width != 10 || photo.source.height != 2 { return 2 }
+    if photo.cols != 10 || photo.rows != 1 || photo.width != 100 || photo.height != 20 { return 3 }
+    if g.page.y != 0 || g.page.x != 10 || g.art.cost != 80 { return 4 }
+    let rgba = photo.source.player.sequence.current.pixels
+    if !equal_bytes(rgba, "\xab\xd0\xf5\x1a", 4) || !equal_bytes(rgba + 36, "\x00\x25\x4a\x6f", 4) { return 5 }
+    send(g, "\x1b[4;1H\x1b_Ga=T,f=100,i=7,x=1,y=7,w=1,h=3,C=1;")
+    send(g, rotated())
+    send(g, "\x1b\\")
+    if g.art.count != 2 || g.art.cost != 160 { return 6 }
+    let crop = &g.art.placements[1]
+    if crop.source.width != 2 || crop.source.height != 10 { return 7 }
+    if crop.src.x != 1 || crop.src.y != 7 || crop.src.width != 1 || crop.src.height != 3 { return 8 }
+    if !equal(mem.as_c_string(g.reply), "\x1b_Gi=7;OK\x1b\\") { return 9 }
+    0
+}
+
+// Keep metadata and the original pixels intact when forwarding a photo over a pipe.
+pub fn test_forward(ctx: *Context) {
+    let encoded = str(from_c(rotated()))
+    let data = mem.buffer(ctx.mem)
+    var decoder = zeroed(base64.Decoder)
+    for ch in encoded { expect(base64.push(&decoder, data, ch, 1024)) }
+    expect_equal(decoder.count, 0)
+    let path = format(ctx.mem, f"{ctx.tmp}/사진.png")
+    write(ctx, path, str(bytes_view(data)))
+    let packet = format(ctx.mem, f"\x1b]1337;File=inline=1:{encoded}\x07\n")
+    expect_command(ctx, [terminal(ctx), "--imgcat", path], 0, exact(packet), exact(""))
 }

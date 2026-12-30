@@ -13,6 +13,72 @@ fn palette(i: i64) -> i64 {
     (level(k / 36) << 16) | (level((k / 6) % 6) << 8) | level(k % 6)
 }
 
+// XTerm answers OSC color queries with 16-bit channels. Replicate each
+// byte so both endpoints of the 8-bit range stay exact.
+fn color_reply(reply: *mem.Buffer, code: i64, slot: i64, rgb: i64, bell: bool) {
+    mem.append_string(reply, "\x1b]")
+    mem.append_int(reply, code)
+    if code == 4 { mem.push(reply, ';'); mem.append_int(reply, slot) }
+    mem.append_string(reply, ";rgb:")
+    let digits = "0123456789abcdef"
+    for shift in [16, 8, 0] {
+        if shift != 16 { mem.push(reply, '/') }
+        let channel = rgb >> shift
+        for i in 0..2 {
+            mem.push(reply, digits[(channel >> 4) & 15])
+            mem.push(reply, digits[channel & 15])
+        }
+    }
+    if bell { mem.push(reply, 7) } else { mem.append_string(reply, "\x1b\\") }
+}
+
+// Accept query-only batches. OSC 4 alternates index and spec, while
+// OSC 10–12 advance to the next dynamic color after each spec.
+fn query_colors(reply: *mem.Buffer, text: str, bell: bool) -> bool {
+    var code = 0
+    var slot = -1
+    for i, field in split(text, ";") {
+        if i == 0 {
+            if field == "4" { code = 4 }
+            else if field == "10" { code = 10 }
+            else if field == "11" { code = 11 }
+            else if field == "12" { code = 12 }
+            else { return false }
+        } else if code == 4 && slot < 0 {
+            if field.len == 0 { return false }
+            slot = 0
+            for c in field {
+                if c < '0' || c > '9' { return false }
+                slot = slot * 10 + c as i64 - 48
+                if slot > 255 { return false }
+            }
+        } else {
+            // The longest single response is OSC 4;255 with an ST terminator.
+            if field != "?" || code > 12 || reply.len + 28 > 8192 { return false }
+            if code == 4 {
+                color_reply(reply, code, slot, palette(slot), bell)
+                slot = -1
+            } else {
+                let rgb = if code == 10 { FG } else if code == 11 { BG } else { d.ACCENT }
+                color_reply(reply, code, slot, rgb, bell)
+                code += 1
+            }
+        }
+    }
+    slot < 0
+}
+
+fn finish_string(g: *Grid, bell: bool) {
+    let t = &g.transfer
+    if t.kind != ']' || t.payload { finish_image(g); return }
+    let n = t.used
+    if t.rejected || n <= 0 || n >= t.header.len { return }
+    // Reject an incomplete or oversized batch as a whole, preserving
+    // replies already queued for other queries in this PTY read.
+    let before = g.reply.len
+    if !query_colors(g.reply, str(t.header[..n]), bell) { g.reply.len = before }
+}
+
 // Return the number of parameters consumed by a color, or zero on a
 // truncated sequence. ISO colon syntax can include a space ID before red.
 fn color(ink: *Style, params: []i64, grouped: bool) -> i64 {
@@ -84,7 +150,7 @@ fn mode(g: *Grid, v: i64, on: bool) {
     }
     if v == 1 { g.app_keys = on }
     if v == 6 { g.origin = on; home(g) }
-    if v == 7 { g.autowrap = on; g.page.wrap = false }
+    if v == 7 { g.autowrap = on }
     if v == 25 { g.hidden = !on }
     if v == 47 || v == 1047 || v == 1049 { switch_page(g, on, v) }
     if v == 1048 { if on { save(g) } else { restore(g) } }
@@ -92,6 +158,41 @@ fn mode(g: *Grid, v: i64, on: bool) {
     if v == 1004 { g.focus = on }
     if v == 1006 { g.sgr_mouse = on }
     if v == 2004 { g.bracketed = on }
+    if v == 2026 { if on { hold_frame(g) } else { show_frame(g) } }
+}
+
+// DECRPM uses 0 for an unknown mode, 1 for set and 2 for reset.
+// Report the live flags rather than the last command the application sent.
+fn mode_status(g: *Grid, v: i64) -> i64 {
+    if g.prefix == 0 {
+        if v != 4 { return 0 }
+        return if g.insert { 1 } else { 2 }
+    }
+    let active = if v == 1 { g.app_keys }
+        else if v == 6 { g.origin }
+        else if v == 7 { g.autowrap }
+        else if v == 25 { !g.hidden }
+        else if v == 47 || v == 1047 || v == 1049 { g.alternate }
+        else if v == 1000 || v == 1002 || v == 1003 { g.mouse == v }
+        else if v == 1004 { g.focus }
+        else if v == 1006 { g.sgr_mouse }
+        else if v == 2004 { g.bracketed }
+        else if v == 2026 { g.sync_until != 0 }
+        else { return 0 }
+    if active { 1 } else { 2 }
+}
+
+fn report_mode(g: *Grid, v: i64) {
+    if !g.has_number || g.overflow || g.index != 0 || (g.prefix != 0 && g.prefix != '?') { return }
+    let reply = g.reply
+    let start = reply.len
+    if start > 8192 - 7 { return }
+    mem.append_string(reply, if g.prefix == '?' { "\x1b[?" } else { "\x1b[" })
+    mem.append_int(reply, v)
+    mem.push(reply, ';')
+    mem.append_int(reply, mode_status(g, v))
+    mem.append_string(reply, "$y")
+    if reply.len > 8192 { reply.len = start }
 }
 
 fn tab(g: *Grid, distance: i64) {
@@ -123,11 +224,20 @@ fn set_tab(g: *Grid, on: bool) {
 fn report(g: *Grid, b: u8, v: i64) {
     let reply = g.reply
     if reply.len > 8192 { return }
+    if b == 'm' && v == 4 && g.index == 0 {
+        mem.append_string(reply, "\x1b[>4;")
+        mem.append_int(reply, g.modify_keys)
+        mem.push(reply, 'm')
+    }
     if b == 'c' && v == 0 {
         if g.prefix == '>' { mem.append_string(reply, "\x1b[>0;100;0c") }
         else if g.prefix == 0 { mem.append_string(reply, "\x1b[?1;2c") }
     }
     if b == 'n' && v == 5 { mem.append_string(reply, "\x1b[0n") }
+    if b == 'n' && v == 996 && g.prefix == '?' && g.index == 0 {
+        // Both the standalone and embedded terminals use the dark canvas.
+        if reply.len + 9 <= 8192 { mem.append_string(reply, "\x1b[?997;1n") }
+    }
     if b == 'n' && v == 6 {
         mem.append_string(reply, if g.prefix == '?' { "\x1b[?" } else { "\x1b[" })
         mem.append_int(reply, g.page.y + 1 - (if g.origin { g.upper } else { 0 }))
@@ -149,10 +259,19 @@ fn csi(g: *Grid, b: u8) {
     let n = if v == 0 { 1 } else { v }
     let p = &g.page
     if g.intermediate != 0 {
+        if g.intermediate == '$' && b == 'p' { report_mode(g, v) }
         if g.intermediate == ' ' && b == 'q' && v <= 6 { g.cursor = v }
         return
     }
-    if b == 'n' || b == 'c' || b == 't' { report(g, b, v); return }
+    // Xterm modifyOtherKeys is session state, independent of SGR and screen switches.
+    if g.prefix == '>' && (b == 'm' || b == 'n') {
+        if g.index == 0 && (v == 4 || (b == 'm' && !g.has_number)) { g.modify_keys = 0 }
+        if b == 'm' && v == 4 && g.index == 1 && !g.sub[1] && g.params[1] <= 2 {
+            g.modify_keys = g.params[1]
+        }
+        return
+    }
+    if b == 'n' || b == 'c' || b == 't' || (b == 'm' && g.prefix == '?') { report(g, b, v); return }
     if b == 'l' || b == 'h' {
         if g.prefix != 0 && g.prefix != '?' { return }
         let last = g.index
@@ -230,6 +349,8 @@ fn escape(g: *Grid, b: u8) {
         g.index = 0
         g.prefix = 0
         g.intermediate = 0
+        g.has_number = false
+        g.overflow = false
     }
     if b == ']' || b == 'P' || b == '_' || b == '^' || b == 'X' {
         wire.start(&g.transfer, b)
@@ -247,10 +368,14 @@ fn escape(g: *Grid, b: u8) {
     }
     if b == 'c' {
         release_images(g)
-        switch_page(g, false, 1049)
         defaults(g)
-        clear(g)
+        switch_page(g, true, 47)
+        clear_page(g)
+        home(g)
+        switch_page(g, false, 47)
+        clear_page(g)
         save(g)
+        g.other.saved = g.page.saved
         g.page.history = 0
         g.page.offset = 0
     }
@@ -272,8 +397,9 @@ fn consume(g: *Grid, b: u8) {
     if b == 24 || b == 26 { wire.reset(&g.transfer); g.mode = 0; g.used = 0; return }
     if g.mode == STRING || g.mode == STRING_ESC {
         if b == 7 || (g.mode == STRING_ESC && b == 92) {
+            if g.mode == STRING_ESC && b == 7 { g.transfer.rejected = true }
             g.mode = 0
-            finish_image(g)
+            finish_string(g, b == 7)
         } else {
             if g.mode == STRING_ESC { g.transfer.rejected = true }
             if b == 27 { g.mode = STRING_ESC }
@@ -283,6 +409,7 @@ fn consume(g: *Grid, b: u8) {
     }
     if g.used > 0 && (b & 192) != 128 { put(g, "?", 1); g.used = 0 }
     if b == 27 { g.mode = ESCAPE; return }
+    if b == 14 || b == 15 { g.shifted = b == 14 }
     if b == 13 { g.page.x = 0; g.page.wrap = false }
     if b >= 10 && b <= 12 { newline(g) }
     if b == 8 { g.page.x = clamp(g.page.x - 1, 0, g.cols - 1); g.page.wrap = false }
@@ -291,23 +418,33 @@ fn consume(g: *Grid, b: u8) {
     if g.mode == ESCAPE { escape(g, b); return }
     if g.mode == CHARSET {
         if g.intermediate == '(' { g.graphics = b == '0' }
+        if g.intermediate == ')' { g.g1_graphics = b == '0' }
         g.mode = 0
         return
     }
     if g.mode == CSI {
         let index = g.index
         if index < 0 || index >= g.params.len { g.mode = 0; return }
+        // Do not let a later '$' recover a rejected CSI or accept
+        // more parameters after the first intermediate byte.
+        if g.intermediate != 0 && b < 64 { g.intermediate = 255; return }
         if b >= '0' && b <= '9' {
-            g.params[index] = clamp(g.params[index] * 10 + (b as i64) - 48, 0, 65535)
+            g.has_number = true
+            let value = g.params[index] * 10 + (b as i64) - 48
+            if value > 65535 { g.overflow = true }
+            g.params[index] = clamp(value, 0, 65535)
         } else if b == ';' || b == ':' {
             if index < g.sub.len - 1 { g.index = index + 1; g.sub[index + 1] = b == ':' }
             else { g.intermediate = 255 }
-        } else if b >= 60 && b <= 63 { g.prefix = b }
-        else if b >= 32 && b <= 47 { g.intermediate = b }
+        } else if b >= 60 && b <= 63 {
+            if index != 0 || g.has_number || g.prefix != 0 { g.intermediate = 255 }
+            else { g.prefix = b }
+        } else if b >= 32 && b <= 47 { g.intermediate = b }
         else if b >= 64 { g.mode = 0; csi(g, b) }
         return
     }
-    if g.graphics {
+    let drawing = if g.shifted { g.g1_graphics } else { g.graphics }
+    if drawing {
         let s = graphic(b)
         if s != null { put(g, s, tui.expected_bytes(s[0])); return }
     }

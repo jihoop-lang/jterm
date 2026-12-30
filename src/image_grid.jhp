@@ -1,5 +1,17 @@
 // Included by grid.jhp. Placement coordinates are in cells relative to
 // the live page, including negative rows in primary-screen scrollback.
+
+// A picture at the margin reserves its own space without adding text.
+fn image_at_margin(g: *Grid) -> bool {
+    let list = pictures.placements(g.art)
+    for i in 0..list.len {
+        let p = &list[i]
+        if p.source.alternate == g.alternate && p.y <= g.page.y && g.page.y < p.y + p.rows &&
+           p.x + p.cols >= g.cols { return true }
+    }
+    false
+}
+
 fn erase_images(g: *Grid, y: i64, left: i64, right: i64) {
     let list = pictures.placements(g.art)
     for offset in 0..list.len {
@@ -129,6 +141,7 @@ fn command(g: *Grid, o: *wire.Options) -> *u8 {
             pictures.discard(&pic)
             return "EINVAL:invalid crop"
         }
+        if !pictures.fits_frame(g.art, pic.cost) { show_frame(g) }
         p.source = pictures.store(g.art, g.alternate, pic)
         if o.action == 't' { return null }
     }

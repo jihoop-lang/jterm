@@ -14,7 +14,7 @@ fn check(w: *ui.Window, t: *term.Terminal) -> i64 {
         let wait = term.watch(t, &watches[0], 100)
         if os_poll_fds(&watches[0], 2, wait) < 0 || !term.pump(t) { return 3 }
     }
-    if t.status != 29 || !t.dirty { return 4 }
+    if t.status != 29 || !t.dirty || t.grid.sync_until != 0 { return 4 }
     if !ui.clear(w, 0x456789) || !term.paint(t) || t.dirty || !ui.present(w) { return 5 }
     let pixels = ui.read_pixels(w) as *u32
     if pixels == null { return 6 }
@@ -48,7 +48,8 @@ fn main(argc: i64, argv: **u8) -> i64 {
     font.pixels = 17
     if term.open(&t, &w, a, ui.rect(0, 0, 260, 160), font, null, entries) != 1 ||
        term.close(&t) != 1 { return 15 }
-    var args: [4]*u8 = ["sh", "-c", "read value && test \"$value\" = 한 && test \"$(stty size)\" = '3 18' || exit 1; printf '\\033[2J\\033[H\\033[48;2;35;102;164m '; exit 29", null]
+    // Exit in the middle of a synchronized redraw. The host still needs the final cells.
+    var args: [4]*u8 = ["sh", "-c", "read value && test \"$value\" = 한 && test \"$(stty size)\" = '3 18' || exit 1; printf '\\033[?2026h\\033[2J\\033[H\\033[48;2;35;102;164m '; exit 29", null]
     if term.open(&t, &w, a, ui.rect(0, 0, 260, 160), font, &args[0], entries) != 0 { return 11 }
     let result = check(&w, &t)
     let status = term.close(&t)

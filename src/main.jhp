@@ -9,18 +9,21 @@ import std.file
 import std.arena as mem
 import std.bytes { equal, ascii_digit, length }
 import std.io { put, println, write_all }
+import std.utf8 { decode_at }
 import libjihoop.linux *
 
 const COLS = 96
 const ROWS = 28
 
 fn usage() -> *u8 {
-    `Usage: jterm [--font-size 9..48] [-e PROGRAM [ARG ...]]
+    `Usage: jterm [--font-size 9..48] [--app-id ID] [--title TITLE] [-e PROGRAM [ARG ...]]
        jterm --imgcat FILE
        jterm --help | --version
 
 Run $SHELL (default /bin/sh) in a Wayland terminal.
 Use -e or -- to run a program with its arguments.
+Use --app-id for window rules (default io.github.jihoop-lang.jterm).
+Use --title to name the window (default jterm).
 Use --imgcat inside jterm to print PNG, JPEG, GIF, BMP, QOI or lossless WebP.
 Use your desktop input method to switch languages.
 
@@ -92,13 +95,25 @@ fn imgcat(path: *u8) -> i64 {
     if ok { 0 } else { error("could not write image") }
 }
 
-fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64) -> i64 {
+// Report invalid CLI labels before connecting to Wayland or starting a PTY.
+fn valid_label(value: str) -> bool {
+    if value.len > 4000 { return false }
+    var i = 0
+    while i < value.len {
+        let rune = decode_at(value, i)
+        if !rune.valid { return false }
+        i += rune.width
+    }
+    true
+}
+
+fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64, id: str, title: *u8) -> i64 {
     let app = mem.alloc_one(term.Terminal, a)
     let w = mem.alloc_one(ui.Window, a)
     let width = view.cell_width(size) * COLS + view.PAD_X * 2
     let height = view.cell_height(size) * ROWS + view.PAD_Y * 2
     var rc = 0
-    if !ui.open(w, "jterm", width, height, entries) { rc = error("could not open a Wayland window with Vulkan") }
+    if !ui.open_app(w, id, title, width, height, entries) { rc = error("could not open a Wayland window with Vulkan") }
     else if !ui.enable_keyboard(w) { rc = error("could not load the keyboard layout (libxkbcommon.so.0)") }
     else if !ui.minimum(w, 220, 130) { rc = error("could not initialize the terminal dimensions") }
     else {
@@ -128,6 +143,8 @@ fn main(argc: i64, argv: **u8) -> i64 {
     var defaults: [2]*u8 = [shell, null]
     var args = &defaults[0]
     var size = view.DEFAULT_SIZE
+    var id: str = "io.github.jihoop-lang.jterm"
+    var title: *u8 = "jterm"
     var i = 1
     while i < argc {
         let arg = argv[i]
@@ -137,7 +154,18 @@ fn main(argc: i64, argv: **u8) -> i64 {
             args = argv + i + 1
             break
         }
-        if equal(arg, "--font-size") && i + 1 < argc {
+        if (equal(arg, "--app-id") || equal(arg, "--title")) && i + 1 < argc {
+            i += 1
+            let label = argv[i]
+            if label == null { put(2, usage()); return 2 }
+            let value = str(label)
+            if !valid_label(value) || (equal(arg, "--app-id") && value.len == 0) {
+                put(2, usage())
+                return 2
+            }
+            if equal(arg, "--app-id") { id = value }
+            else { title = label }
+        } else if equal(arg, "--font-size") && i + 1 < argc {
             i += 1
             let value = argv[i]
             size = 0
@@ -148,7 +176,7 @@ fn main(argc: i64, argv: **u8) -> i64 {
         i += 1
     }
     let a = mem.arena()
-    let rc = terminal(a, args, entries, size)
+    let rc = terminal(a, args, entries, size, id, title)
     mem.release(a)
     rc
 }

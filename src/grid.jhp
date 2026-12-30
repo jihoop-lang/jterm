@@ -1,8 +1,10 @@
 import std.arena as mem
 import std.bytes { copy_bytes }
+import std.text { split }
 import tui
 import gui as ui
 import gui.design as d
+import libjihoop.linux { os_millis }
 import "transfer.jhp" as wire
 import "pictures.jhp" as pictures
 
@@ -27,8 +29,15 @@ pub struct Cell {
     text: [37]u8, bytes: u8, width: u8, flags: u8
     fg: u32, bg: u32
 }
-struct Row { cells: [WIDTH]Cell, wrapped: bool }
-struct Saved { x: i64, y: i64, ink: Style, graphics: bool, wrap: bool }
+
+// A wrap can fall inside a tab or one column before a wide character.
+// Layout-only wraps keep the cursor or background beyond the last text.
+type Ending = HardBreak | TextWrap | LayoutWrap
+struct Row { cells: [WIDTH]Cell, ending: Ending, wrap_at: u16 }
+struct Saved {
+    x: i64, y: i64, ink: Style, wrap: bool, origin: bool
+    graphics: bool, g1_graphics: bool, shifted: bool
+}
 pub struct Page {
     lines: *Row, capacity: i64, top: i64, history: i64, offset: i64
     x: i64, y: i64, wrap: bool, saved: Saved, scrolls: i64
@@ -36,12 +45,16 @@ pub struct Page {
 pub struct Grid {
     cols: i64, rows: i64, page: Page, other: Page, alternate: bool, spare: *Row
     ink: Style, graphics: bool, last: Cell
+    // graphics designates G0. Shift Out selects G1 until the next Shift In.
+    private g1_graphics: bool, private shifted: bool
     upper: i64, lower: i64, tabs: [WIDTH]bool
     hidden: bool, cursor: i64, autowrap: bool, origin: bool, insert: bool
-    app_keys: bool, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
+    app_keys: bool, modify_keys: i64, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
     mode: i64, params: [32]i64, sub: [32]bool, index: i64, prefix: u8, intermediate: u8
+    has_number: bool, overflow: bool
     bytes: [4]u8, used: i64, reply: *mem.Buffer
     art: *pictures.Store, transfer: wire.Transfer, cw: i64, ch: i64
+    sync_until: i64, private frame: *Grid
 }
 
 pub fn clamp(value: i64, low: i64, high: i64) -> i64 {
@@ -63,7 +76,23 @@ pub fn at(g: *Grid, x: i64, y: i64) -> *Cell {
     &row(&g.page, y).cells[x]
 }
 
-pub fn wrapped(g: *Grid, y: i64) -> bool { row(&g.page, y).wrapped }
+pub fn wrapped(g: *Grid, y: i64) -> bool { row(&g.page, y).ending != HardBreak }
+
+fn extent(r: *Row, cols: i64, background: bool) -> i64 {
+    if cols > WIDTH { return 0 }
+    let kept = if r.ending == TextWrap || (background && r.ending == LayoutWrap) { r.wrap_at as i64 } else { 0 }
+    var n = cols
+    while n > kept {
+        let c = &r.cells[n - 1]
+        if c.width == 0 || c.bytes != 0 || (background && r.ending == HardBreak && c.bg as i64 != BG) { break }
+        n -= 1
+    }
+    n
+}
+
+// Copy and Find use the same text boundaries. Only reflow also keeps
+// color-only cells at the end of a line.
+pub fn text_end(g: *Grid, y: i64) -> i64 { extent(row(&g.page, y), g.cols, false) }
 
 fn normal() -> Style {
     var s = zeroed(Style)
@@ -97,7 +126,7 @@ fn erase(g: *Grid, y: i64, start: i64, end: i64) {
     if g.art.count > 0 { erase_images(g, y, start, end) }
     let r = row(&g.page, y)
     clear_line(r, start, end, g.ink.bg)
-    if end == g.cols { r.wrapped = false }
+    if end == g.cols { r.ending = HardBreak }
 }
 
 fn advance(p: *Page, count: i64, rows: i64) {
@@ -107,7 +136,42 @@ fn advance(p: *Page, count: i64, rows: i64) {
     if p.offset > 0 { p.offset = clamp(p.offset + count, 0, p.history) }
 }
 
+// DEC mode 2026 delays presentation. Keep parsing PTY input and answering
+// queries against the live grid. The reflow buffer is idle until resize,
+// so a frame needs only the visible rows and the old image placements.
+fn hold_frame(g: *Grid) {
+    if g.sync_until != 0 { return }
+    let f = g.frame
+    f.cols = g.cols
+    f.rows = g.rows
+    f.alternate = g.alternate
+    f.hidden = g.hidden
+    f.cursor = g.cursor
+    f.page = g.page
+    f.page.lines = g.spare
+    for y in 0..g.rows {
+        let source = y - g.page.offset
+        copy_row(g, row(&f.page, source), row(&g.page, source))
+    }
+    pictures.hold(g.art, f.art)
+    // Repeated set requests cannot extend an unfinished batch forever.
+    g.sync_until = os_millis() + 1000
+}
+
+pub fn show_frame(g: *Grid) {
+    if g.sync_until == 0 { return }
+    g.sync_until = 0
+    pictures.resume(g.art)
+}
+
+// Only the renderer needs the saved viewport. Scrollback, incoming
+// input and control sequences continue to use the live page.
+pub fn viewport(g: *Grid) -> *Grid {
+    if g.sync_until == 0 { g } else { g.frame }
+}
+
 pub fn finish_input(g: *Grid) {
+    show_frame(g)
     wire.reset(&g.transfer)
     g.mode = 0
     g.used = 0
@@ -157,11 +221,11 @@ fn size_page(p: *Page, g: *Grid, cols: i64, rows: i64, history: bool) {
         let r = row(p, y)
         if y >= kept {
             clear_line(r, 0, cols, BG)
-            r.wrapped = false
+            r.ending = HardBreak
         } else if old_cols != cols {
             if cols > old_cols { clear_line(r, old_cols, cols, BG) }
             else if r.cells[cols - 1].width == 2 { clear_line(r, cols - 1, cols, BG) }
-            r.wrapped = false
+            r.ending = HardBreak
         }
         y += 1
     }
@@ -171,6 +235,7 @@ pub fn resize(g: *Grid, columns: i64, lines: i64) {
     let cols = clamp(columns, 2, WIDTH)
     let rows = clamp(lines, 1, HEIGHT)
     if cols == g.cols && rows == g.rows { return }
+    show_frame(g)
     size_page(&g.page, g, cols, rows, !g.alternate)
     size_page(&g.other, g, cols, rows, g.alternate)
     g.cols = cols
@@ -187,6 +252,7 @@ fn defaults(g: *Grid) {
     g.hidden = false
     g.cursor = 0
     g.app_keys = false
+    g.modify_keys = 0
     g.bracketed = false
     g.mouse = 0
     g.sgr_mouse = false
@@ -194,6 +260,8 @@ fn defaults(g: *Grid) {
     g.origin = false
     g.insert = false
     g.graphics = false
+    g.g1_graphics = false
+    g.shifted = false
     g.last = zeroed(Cell)
     var i = 0
     while i < WIDTH { g.tabs[i] = i % 8 == 0; i += 1 }
@@ -208,6 +276,8 @@ pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
     g.other.capacity = HEIGHT
     g.reply = mem.buffer(a)
     g.art = mem.alloc_one(pictures.Store, a)
+    g.frame = mem.alloc_one(Grid, a)
+    g.frame.art = mem.alloc_one(pictures.Store, a)
     g.cw = 10
     g.ch = 23
     resize(g, cols, rows)
@@ -218,45 +288,57 @@ pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
 
 fn save(g: *Grid) {
     let p = &g.page
-    p.saved = Saved { x: p.x, y: p.y, ink: g.ink, graphics: g.graphics, wrap: p.wrap }
+    p.saved = Saved { x: p.x, y: p.y, ink: g.ink, wrap: p.wrap, origin: g.origin,
+        graphics: g.graphics, g1_graphics: g.g1_graphics, shifted: g.shifted }
 }
 
 fn restore(g: *Grid) {
     let p = &g.page
     p.x = clamp(p.saved.x, 0, g.cols - 1)
-    p.y = clamp(p.saved.y, 0, g.rows - 1)
+    // DECSC saves the origin mode and the physical row, but margins
+    // may have changed since then. Keep relative reports one-based.
+    g.origin = p.saved.origin
+    p.y = if g.origin { clamp(p.saved.y, g.upper, g.lower) }
+          else { clamp(p.saved.y, 0, g.rows - 1) }
     g.ink = p.saved.ink
     g.graphics = p.saved.graphics
+    g.g1_graphics = p.saved.g1_graphics
+    g.shifted = p.saved.shifted
     p.wrap = p.saved.wrap && p.x == g.cols - 1
 }
 
-fn clear(g: *Grid) {
-    var y = 0
-    while y < g.rows { erase(g, y, 0, g.cols); y += 1 }
-    g.page.x = 0
-    g.page.y = 0
+fn clear_page(g: *Grid) {
+    for y in 0..g.rows { erase(g, y, 0, g.cols) }
     g.page.wrap = false
 }
 
 fn switch_page(g: *Grid, on: bool, mode: i64) {
-    if g.alternate == on { return }
     if on && mode == 1049 { save(g) }
-    if mode != 47 { pictures.clear(g.art, true) }
-    let prev = g.page
-    g.page = g.other
-    g.other = prev
-    g.alternate = on
-    g.upper = 0
-    g.lower = g.rows - 1
-    if on && mode != 47 { clear(g) }
+    if g.alternate != on {
+        if mode == 1049 || (mode == 1047 && !on) { pictures.clear(g.art, true) }
+        if mode == 1047 && !on { clear_page(g) }
+        let prev = g.page
+        g.page = g.other
+        g.other = prev
+        g.alternate = on
+        // Screen contents and saved cursors belong to each page.
+        // The live cursor and scrolling region follow the terminal.
+        g.page.x = prev.x
+        g.page.y = prev.y
+        g.page.wrap = prev.wrap
+        if mode == 1049 && on { clear_page(g) }
+    }
     if !on && mode == 1049 { restore(g) }
 }
 
 fn move_row(g: *Grid, dst: i64, src: i64) {
-    let r = row(&g.page, dst)
-    let from = row(&g.page, src)
+    copy_row(g, row(&g.page, dst), row(&g.page, src))
+}
+
+fn copy_row(g: *Grid, r: *Row, from: *Row) {
     mem.copy_array(Cell, &r.cells[0], &from.cells[0], g.cols)
-    r.wrapped = from.wrapped
+    r.ending = from.ending
+    r.wrap_at = from.wrap_at
 }
 
 // Positive distances move rows up. Only full main-screen scrolling
@@ -313,11 +395,17 @@ fn shift(g: *Grid, distance: i64) {
         if r.cells[x].width == 0 { r.cells[x] = empty }
         clear_line(r, end, cols, g.ink.bg)
     }
-    r.wrapped = false
+    r.ending = HardBreak
 }
 
 fn wrap_line(g: *Grid) {
-    row(&g.page, g.page.y).wrapped = true
+    let r = row(&g.page, g.page.y)
+    r.ending = TextWrap
+    r.wrap_at = (if g.page.wrap { g.cols } else { g.page.x }) as u16
+    if g.page.wrap && g.art.count > 0 && image_at_margin(g) {
+        r.ending = LayoutWrap
+        r.wrap_at = 0
+    }
     g.page.x = 0
     newline(g)
 }
@@ -345,11 +433,24 @@ fn store_cell(g: *Grid, c: Cell) {
     if p.x >= g.cols { p.x = g.cols - 1; p.wrap = true }
 }
 
+// Printing after a cursor-only gap turns those columns into interior spaces.
+// Include any rows moved to history while the window was narrow.
+fn continue_text(p: *Page) {
+    var y = p.y - 1
+    while y >= -p.history {
+        let r = row(p, y)
+        if r.ending != LayoutWrap || r.wrap_at == 0 { break }
+        r.ending = TextWrap
+        y -= 1
+    }
+}
+
 fn place(g: *Grid, c: Cell) {
     let p = &g.page
     let width = c.width as i64
+    if !g.autowrap && p.x + width > g.cols { return }
+    continue_text(p)
     if g.autowrap && (p.wrap || p.x + width > g.cols) { wrap_line(g) }
-    if p.x + width > g.cols { return }
     if g.insert { shift(g, width) }
     store_cell(g, c)
 }
@@ -382,6 +483,7 @@ fn extend(g: *Grid, s: *u8, n: i64) -> bool {
     if !fits {
         // The base no longer fits. Insert the entire cluster on the next row.
         erase(g, p.y, x, x + 1)
+        p.wrap = false
         place(g, c)
     } else {
         // In insert mode the base already shifted the suffix by one cell.
@@ -423,7 +525,7 @@ pub fn feed(g: *Grid, data: *u8, n: i64) -> bool {
     var changed = false
     while i < n {
         consume(g, data[i])
-        if g.mode == 0 { changed = true }
+        if g.mode == 0 && g.sync_until == 0 { changed = true }
         i += 1
     }
     changed

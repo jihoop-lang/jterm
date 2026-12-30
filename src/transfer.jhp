@@ -170,10 +170,12 @@ pub fn byte(t: *Transfer, c: u8) {
     if !t.payload {
         let used = t.used
         if (t.kind == ']' && c == ':') || (t.kind == '_' && c == ';') {
-            t.payload = true
             t.rejected = !header(t)
+            // A colon in an unrelated OSC (for example an RGB color
+            // specification) must not discard a pending Kitty transfer.
+            t.payload = !t.rejected || t.kind == '_'
         } else if c < 32 || c > 126 || used < 0 || used >= HEADER_LIMIT ||
-                  (used == 0 && c != (if t.kind == ']' { '1' } else { 'G' })) {
+                  (used == 0 && (if t.kind == ']' { c != '1' && c != '4' } else { c != 'G' })) {
             t.rejected = true
         } else {
             t.header[used] = c

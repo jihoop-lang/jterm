@@ -75,8 +75,16 @@ PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 
 
 ```sh
 ./jterm/out/jterm --font-size 20 -e bash
+./jterm/out/jterm --app-id org.example.build --title "빌드 기록" -e bash
 ./jterm/out/jterm -- sh -c 'ls -la | less'
 ```
+
+독립 실행한 터미널은 Wayland 앱 ID로 `io.github.jihoop-lang.jterm`을,
+창 제목으로 `jterm`을 씁니다. 배치 규칙으로 특정 세션을 구분할 때는
+`--app-id`를, 창 전환 목록에서 알아보기 쉽게 이름을 붙일 때는
+`--title`을 쓰세요. 두 옵션은 `-e` 또는 `--` 앞에 둡니다. 각 값은
+4,000바이트 이내의 UTF-8이며 ID는 비워 둘 수 없습니다. 다른 앱 안에서
+실행되는 터미널은 해당 창의 ID와 제목을 유지합니다.
 
 실행에는 x86-64 또는 AArch64 Linux, glibc 2.34 이상, `libxkbcommon.so.0`,
 로컬 Wayland 세션과 Vulkan 1.1 드라이버가 필요합니다.
@@ -104,6 +112,12 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 `text-input-v3`로 커서 위치를 알리고 터미널 내용은 공유하지 않습니다.
 입력기를 연결할 수 없어도 일반 키는 키보드 배열에 맞게 동작합니다.
 
+기본 상태에서는 **Ctrl+I**와 **Tab**이 같은 바이트를 보냅니다. Vim 같은
+프로그램이 xterm `modifyOtherKeys` 2단계를 요청하면 두 키에 서로 다른
+동작을 지정할 수 있습니다. 1단계에서는 **Ctrl+C** 같은 제어 문자를 유지하면서
+**Alt+X** 같은 키 조합을 구별합니다. 프로그램이 모드를 해제하면 기본 동작으로
+돌아갑니다. 두 단계 모두 입력기에서 확정한 글자와 붙여넣은 텍스트는 그대로 보냅니다.
+
 | 동작 | 조작 |
 | --- | --- |
 | 텍스트 선택 | 왼쪽 버튼으로 드래그. 프로그램이 마우스를 쓰면 Shift를 누른 채 드래그 |
@@ -116,9 +130,20 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 | 실행 중인 명령 중단 | Ctrl+C |
 | 제목 표시줄이 없는 Wayland 창 이동 | 위쪽 여백 드래그 |
 
+마우스를 추적하는 프로그램에는 가로와 세로 스크롤이 모두 전달됩니다.
+여러 버튼을 누른 채 드래그하면 누르고 있는 버튼 중 마지막으로 누른
+버튼을 기준으로 움직임을 전달합니다. 창이 포커스를 잃으면 프로그램에
+알렸던 각 버튼을 놓은 것으로 처리합니다.
+
 클립보드는 한 번에 UTF-8 텍스트 256 KiB까지 처리합니다. 붙여넣을 때
 제어 문자를 거르고 프로그램이 요청하면 붙여넣기 시작과 끝을 표시합니다.
 셸에 여러 줄을 붙여넣으면 명령이 실행될 수 있습니다.
+
+**Ctrl+Shift+V**나 **Shift+Insert** 직후에 **Enter**를 눌러도 붙여넣은
+텍스트가 먼저 전달됩니다. 클립보드를 기다리는 동안 **Ctrl+C**를 누르면
+붙여넣기를 취소하고 즉시 프로그램에 **Ctrl+C**를 전달합니다. 포커스를 잃거나
+찾기 창을 열거나 기본 화면과 대체 화면 사이를 전환하면 붙여넣기를 취소합니다. 5초가 지나도
+응답이 없으면 취소합니다. 취소할 때는 뒤에 대기 중인 입력도 버립니다.
 
 ### 이전 출력에서 찾기
 
@@ -141,8 +166,11 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 움직여 선택하거나 **Ctrl+A**로 전체를 선택한 뒤 입력하거나 붙여넣어
 바꿉니다. Backspace는 화면에 보이는 글자 하나를 지웁니다.
 [gui 입력란](https://github.com/jihoop-lang/gui/tree/main/widgets)이
-조합 중인 한글과 붙여넣기 요청을 관리합니다. 검색창을 닫으면 취소한
-조합과 클립보드 응답이 늦게 와도 버립니다.
+조합 중인 한글과 붙여넣기 요청을 관리합니다. 붙여넣기 직후 **Enter**를
+눌러도 됩니다. 클립보드에서 검색어를 받으면 그동안 누른 횟수와 방향에
+따라 결과를 선택합니다. 검색어를 수정하거나 다른 창으로 이동하면 대기 중인
+검색을 취소합니다. 검색창을 닫으면 취소한 조합과 클립보드 응답이 늦게
+와도 버립니다.
 
 ![grep 출력에서 Prompt를 찾는 화면](examples/find.png)
 
@@ -154,9 +182,38 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 `tui` 갤러리를 실행해 볼 수 있습니다. 창 크기가 바뀌면 기본 화면의 줄을 다시
 배치하고 새 행과 열 수를 PTY를 통해 프로그램에 알립니다.
 
+프로그램은 터미널 모드를 바꾸기 전에 상태를 확인하고 종료할 때 원래 설정을
+복원할 수 있습니다. 예를 들어 `CSI ? 2004 $ p`로 붙여넣기 구간 표시 여부를
+물으면, 켜져 있을 때는 `CSI ? 2004 ; 1 $ y`, 꺼져 있을 때는
+`CSI ? 2004 ; 2 $ y`로 응답합니다. 공백은 바이트를 구분하기 위한 표기입니다.
+조회만으로 모드가 바뀌지는 않습니다.
+
+프로그램은 `CSI ? 2026 h`와 `CSI ? 2026 l` 사이에 출력한 내용을 한 번에
+표시할 수 있습니다. jterm이 새 글자와 이미지를 읽는 동안에는 이전 화면이
+보이고, 키 입력과 한글 조합, 터미널 모드 조회는 계속 작동합니다. 종료
+시퀀스가 오지 않으면 1초 뒤에 새 화면을 표시합니다.
+
 테두리 문자, 블록, 점자 패턴은 글자 칸에 맞춰 그립니다. 글자 크기를 바꿔도
-이웃한 칸의 선이 이어집니다. 터미널 팔레트는 처음 16개 ANSI 색에 적용하며
+이웃한 칸의 선이 이어집니다. 프로그램은 G0이나 G1에 DEC 선 그리기 문자
+집합을 지정하고 Shift Out과 Shift In으로 두 집합을 오갈 수 있습니다.
+`┌──┐` 같은 테두리는 표시된 그대로 검색하거나 복사할 수 있습니다.
+
+프로그램은 `ESC 7`과 `ESC 8`, `CSI s`와 `CSI u` 또는 모드 1048로 커서를
+저장하고 복원할 수 있습니다. 기본 화면과 대체 화면은 커서 위치, 글자 속성,
+문자 집합, 원점 모드를 각각 기억합니다. 스크롤 영역을 기준으로 커서를
+저장한 뒤 영역의 경계를 옮기면 새 영역 안으로 커서 위치를 조정해 복원합니다.
+
+화면을 전환해도 현재 커서 위치와 스크롤 영역을 유지합니다. 모드 47은 두
+화면의 글자를 그대로 두고, 모드 1047은 대체 화면을 나올 때 해당 화면을
+지웁니다. 모드 1049는 대체 화면에 들어갈 때 커서를 저장하고 대체 화면을
+지운 뒤, 나올 때 커서를 복원합니다.
+
+터미널 팔레트는 처음 16개 ANSI 색에 적용하며
 나머지 색상 번호와 직접 지정한 RGB 값은 그대로 표시합니다.
+
+프로그램은 OSC 4로 팔레트의 색을, OSC 10, 11, 12로 각각 기본 글자색,
+배경색, 커서 색을 조회할 수 있습니다. `CSI ? 996 n`으로 테마를 조회하면
+어두운 테마라고 응답합니다. 색을 바꾸는 요청은 무시합니다.
 
 ![bat의 ANSI 구문 색상과 이어진 표 테두리](examples/gallery.png)
 
@@ -200,6 +257,10 @@ jterm --imgcat hello.png
 PNG, JPEG, GIF, BMP, QOI, 정지 무손실 WebP를 표시합니다. 이미지는 남은
 공간에 맞게 줄어들며 이전 출력으로 스크롤하면 다시 볼 수 있습니다.
 이미지 영역을 지우거나 그 위에 글자를 쓰면 해당 이미지가 화면에서 사라집니다.
+
+`--imgcat`은 파일 내용을 그대로 전송합니다. jterm은 OSC 1337로 받은 JPEG,
+PNG, 무손실 WebP의 EXIF 방향을 적용한 뒤 표시할 크기를 계산합니다.
+Kitty 프로토콜로 PNG를 자를 때는 송신자가 지정한 원본 픽셀 좌표를 유지합니다.
 
 * [iTerm2 인라인 파일](https://iterm2.com/documentation-images.html)은
   OSC 1337의 `File=inline=1`을 사용합니다. 너비와 높이를 칸 수, 픽셀(`px`),
@@ -251,6 +312,15 @@ gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오�
    `jterm.close(t)`를 호출하세요. 실행 중인 세션을 닫으면 PTY 연결을 끊고
    자식 프로세스를 회수합니다.
 
+호스트가 붙여넣기 단축키를 처리한다면 `jterm.paste_key(code, mods)`로
+확인하고 `jterm.request_paste(t)`를 호출하세요. 요청이 성공하면 다음
+`gui.Clipboard` 이벤트를 응답이 비어 있어도 같은 세션에 전달하세요.
+다른 창 영역으로 옮길 때는 `gui.Focus(false)`를 보내고, 자체 입력창을
+열 때는 `jterm.cancel_paste(t)`를 호출하세요. 이미 닫힌 세션의 응답은
+버리세요. 호스트가 직접 읽은 클립보드 텍스트도 기존처럼 `jterm.event`로
+전달할 수 있습니다. 이어서 누른 키까지 순서대로 보내려면 붙여넣기
+요청을 jterm에서 시작하세요.
+
 ## 변경 사항 확인하기
 
 작업 공간 루트에서 필요한 검사만 실행합니다. PTY 검사는 로컬 소켓과
@@ -268,22 +338,36 @@ jihoop -C jterm test images render/images cli/imgcat
 [선택 검사](tests/optional.jhp) 중 `headless`와 `wayland`는 이웃한
 `../jway`의 `automation.jhp`, Vulkan, 터미널 글꼴과 키맵을 사용합니다.
 테스트가 전용 Wayland 컴포지터를 빌드하며 검사마다 홈 디렉터리와 화면 소켓,
-입력 채널이 분리됩니다. `programs`는 tui 갤러리와 Jihoop REPL, Vim을
-차례로 실행합니다. 일부 항목은 Bash와 tmux도 사용합니다.
+입력 채널이 분리됩니다. `programs`는 tui 갤러리에서 선택한 색이 바뀌는지,
+Jihoop REPL에서 계산이 되는지, Vim에서 파일을 저장할 수 있는지 확인합니다.
+`shell`은 Ctrl+C가 포그라운드 작업에 전달되는지 검사합니다. 두 항목은
+Linux에서 `/proc`에 자식 프로세스 목록을 제공하지 않아도 실행할 수 있습니다.
+일부 항목은 Bash와 tmux도 사용합니다.
 `shell`과 `programs`를 확인하려면 먼저 이웃한 프로그램을 빌드하세요.
+`modified_keys`는 PTY에 도착한 바이트를 검사합니다. `vim_keys`는 `vi` 명령으로
+`modifyOtherKeys`를 지원하는 Vim을 실행할 수 있어야 합니다. Vim 9.1에서 확인했습니다.
 
 ```sh
 jihoop -C jsh build
 jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
+jihoop -C jterm test headless/modified_keys headless/vim_keys
+jihoop -C jterm test grid/mode_queries grid/mode_aliases grid/mode_limits headless/mode_queries
+jihoop -C jterm test grid/synchronized_output render/sync_images
+jihoop -C jterm test headless/synchronized_output headless/sync_timeout
 jihoop -C jterm test headless/images
+jihoop -C jterm test grid/saved_origin grid/page_cursor headless/cursor_context
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
+jihoop -C jterm test grid/theme_queries grid/palette_queries headless/color_queries
 ```
 
 `jihoop -C jterm test wayland/input`은 일반 키 입력과 컴포지터와의 한글
 클립보드 전송을 검사합니다. `headless/clipboard`는 실제 jterm 창 두 개 사이에서
 양방향으로 복사합니다. `headless/mouse`는 터미널을 raw 모드로 전환한
 [Jihoop 프로그램](testing/mouse-reader.jhp)으로 PTY에 도착한 바이트를 대조합니다.
+`paste` 그룹은 입력 순서와 붙여넣기 실패 및 취소를 검사합니다.
+`wayland/paste_return`과 `wayland/bracketed_paste`는 전용 디스플레이에서
+붙여넣기 단축키와 Enter를 함께 보냅니다.
 
 `wayland/composition`은 포커스를 잃으면 조합이 취소되는지, 글자를
 확정할 때마다 어떤 바이트가 PTY에 도착하는지 검사합니다. `wayland/search`는 이전

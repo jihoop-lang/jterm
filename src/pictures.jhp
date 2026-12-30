@@ -27,6 +27,7 @@ pub struct Placement {
 pub struct Store {
     window: *ui.Window, images: [32]Picture, age: i64, cost: i64
     placements: [PLACEMENTS]Placement, count: i64
+    private frame: *Store
 }
 
 // Only the live prefix belongs to the display list. Removing an entry
@@ -45,7 +46,10 @@ fn release(w: *ui.Window, pic: *Picture) {
 
 // Use the same admission checks for --imgcat and incoming file transfers.
 pub fn open_file(pic: *Picture, data: *u8, bytes: i64) -> bool {
-    let s = codec.open_bytes(data, bytes, wire.PIXEL_LIMIT)
+    accept_file(pic, codec.open_bytes(data, bytes, wire.PIXEL_LIMIT))
+}
+
+fn accept_file(pic: *Picture, s: *codec.Sequence) -> bool {
     if s == null { return false }
     pic.player.sequence = s
     pic.width = s.current.width
@@ -98,10 +102,14 @@ pub fn decode(t: *wire.Transfer, pic: *Picture) -> bool {
                 i += 1
             }
         }
-    } else {
-        if o.kitty && (size < 8 || !equal_bytes(data, "\x89PNG\r\n\x1a\n", 8)) { return false }
-        if !o.kitty && o.size > 0 && o.size != size { return false }
+    } else if o.kitty {
+        // A Kitty crop addresses the stored PNG, even when it has an eXIf tag.
+        if size < 8 || !equal_bytes(data, "\x89PNG\r\n\x1a\n", 8) { return false }
         if !open_file(pic, data, size) { return false }
+    } else {
+        // OSC 1337 supplies a file for display. Size it after orientation.
+        if o.size > 0 && o.size != size { return false }
+        if !accept_file(pic, codec.open_bytes_oriented(data, size, wire.PIXEL_LIMIT)) { return false }
     }
     pic.id = o.id
     true
@@ -120,6 +128,59 @@ pub fn find(s: *Store, alternate: bool, id: i64) -> *Picture {
     null
 }
 
+// A held frame borrows the original pictures. If the program replaces
+// or deletes one, transfer ownership to the saved slot until presentation.
+// This keeps raw pixels and GPU textures single-owned even on forced paints.
+pub fn hold(s: *Store, frame: *Store) {
+    if s.count == 0 { return }
+    frame.window = s.window
+    frame.count = s.count
+    for i, p in placements(s) { frame.placements[i] = p }
+    s.frame = frame
+}
+
+fn retire(s: *Store, pic: *Picture) {
+    s.cost -= pic.cost
+    let frame = s.frame
+    if frame != null {
+        for i in 0..SLOTS {
+            if pic != &s.images[i] { continue }
+            var kept = false
+            for j, p in placements(frame) {
+                if p.source == pic {
+                    frame.placements[j].source = &frame.images[i]
+                    kept = true
+                }
+            }
+            if kept {
+                frame.images[i] = *pic
+                frame.cost += pic.cost
+                *pic = zeroed(Picture)
+                return
+            }
+            break
+        }
+    }
+    release(s.window, pic)
+}
+
+pub fn resume(s: *Store) {
+    let frame = s.frame
+    if frame == null { return }
+    if s.window == null { s.window = frame.window }
+    for i in 0..SLOTS {
+        if frame.images[i].cost != 0 { release(frame.window, &frame.images[i]) }
+    }
+    frame.count = 0
+    frame.cost = 0
+    s.frame = null
+}
+
+// Publish early if the two frames would exceed the shared image budget.
+pub fn fits_frame(s: *Store, cost: i64) -> bool {
+    s.frame == null || s.cost + s.frame.cost + cost <= BUDGET
+}
+
 // Placements stay in paint order. An anonymous image has no way to be
 // recalled once its only placement is gone.
 pub fn remove(s: *Store, index: i64) {
@@ -128,10 +189,7 @@ pub fn remove(s: *Store, index: i64) {
     let pic = list[index].source
     for i in index..list.len - 1 { list[i] = list[i + 1] }
     s.count = list.len - 1
-    if pic.id == 0 {
-        s.cost -= pic.cost
-        release(s.window, pic)
-    }
+    if pic.id == 0 { retire(s, pic) }
 }
 
 fn forget(s: *Store, pic: *Picture) {
@@ -140,10 +198,7 @@ fn forget(s: *Store, pic: *Picture) {
         let i = list.len - 1 - offset
         if list[i].source == pic { remove(s, i) }
     }
-    if pic.cost != 0 {
-        s.cost -= pic.cost
-        release(s.window, pic)
-    }
+    if pic.cost != 0 { retire(s, pic) }
 }
 
 pub fn clear(s: *Store, alternate: bool) {

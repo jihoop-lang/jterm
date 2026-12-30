@@ -76,8 +76,16 @@ line returns 2. An unavailable executable returns 126 or 127.
 
 ```sh
 ./jterm/out/jterm --font-size 20 -e bash
+./jterm/out/jterm --app-id org.example.build --title "Build log" -e bash
 ./jterm/out/jterm -- sh -c 'ls -la | less'
 ```
+
+The standalone terminal uses the Wayland application ID
+`io.github.jihoop-lang.jterm` and the title `jterm`. Use `--app-id` to
+place a session with a desktop rule and `--title` to recognize it in the
+window switcher. Put both options before `-e` or `--`. Use UTF-8, up to
+4,000 bytes per value, and a nonempty ID. Embedded terminals keep the
+host window's identity.
 
 The runtime needs x86-64 or AArch64 Linux, glibc 2.34 or later,
 `libxkbcommon.so.0`, a local Wayland session and a Vulkan 1.1
@@ -106,6 +114,12 @@ uses `text-input-v3` to report the cursor position without sharing the
 terminal contents. If the input method is unavailable, ordinary
 layout-aware keys still work.
 
+By default, **Ctrl+I** and **Tab** send the same byte. Applications such as
+Vim can request xterm `modifyOtherKeys` level 2 to bind them separately.
+Level 1 keeps familiar control bytes such as **Ctrl+C** while reporting
+combinations such as **Alt+X**. Resetting the mode restores the default.
+Both levels leave committed input method text and pasted text unchanged.
+
 | Action | Shortcut |
 | --- | --- |
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
@@ -117,9 +131,21 @@ layout-aware keys still work.
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
 
+Programs that track the mouse receive both horizontal and vertical wheel
+events. When you drag with several buttons held, motion follows the most
+recent button still down. When the window loses focus, jterm reports a
+release for each held button it sent to the program.
+
 The clipboard accepts up to 256 KiB of UTF-8 text per transfer.
 Control bytes are filtered and bracketed paste is used when requested by
 the application. Pasting line breaks into a shell can run commands.
+
+Press **Enter** immediately after **Ctrl+Shift+V** or **Shift+Insert**
+to send it after the pasted text. While the clipboard is pending,
+**Ctrl+C** cancels the paste and goes straight to the program. Losing
+focus, opening Find or switching between the primary and alternate
+screens also cancels the paste. The request times out after five seconds.
+Cancellation or timeout drops any input queued behind the paste.
 
 ### Find earlier output
 
@@ -143,7 +169,10 @@ Hold **Shift** to select, press **Ctrl+A** to select all, and replace a
 selection by typing or pasting. Backspace removes a complete visible
 character. The [gui field](https://github.com/jihoop-lang/gui/tree/main/widgets)
 keeps the pending composition and clipboard request with the query.
-Closing Find discards late replies.
+You can press **Enter** immediately after pasting. Find waits for the
+query and counts each navigation key you press while the clipboard
+responds. Editing the query or leaving the window cancels the pending
+search. Closing Find discards late replies.
 
 ![Finding Prompt in the output of grep](examples/find.png)
 
@@ -156,9 +185,40 @@ and focus events. Try `vim`, `tmux` or the workspace's `tui` gallery.
 The primary screen rewraps on resize. The application receives the new
 PTY dimensions.
 
+Applications can check a mode before changing it and restore the user's
+settings on exit. For example, a program can send `CSI ? 2004 $ p` to
+check bracketed paste. jterm replies with `CSI ? 2004 ; 1 $ y` when
+enabled or `CSI ? 2004 ; 2 $ y` when disabled. The spaces separate
+bytes in the notation. These queries leave the mode unchanged.
+
+Applications can group a redraw between `CSI ? 2026 h` and `CSI ? 2026 l`.
+jterm keeps the previous frame visible while it reads the new text and
+images. Keyboard input, composition and terminal queries still work.
+If the closing sequence never arrives, jterm shows the new frame after
+one second.
+
 Box drawings, blocks and Braille use cell geometry so adjacent lines meet
-at each zoom level. The terminal palette affects the first 16 ANSI colors.
+at each zoom level. Programs can select DEC line drawing in either G0
+or G1 and switch between them with Shift Out and Shift In. A border such
+as `┌──┐` stays intact when you search for it or copy it.
+
+Programs can save and restore the cursor with `ESC 7` and `ESC 8`,
+`CSI s` and `CSI u`, or mode 1048. Each screen remembers its own cursor
+position, text attributes, character sets and origin mode. If a program
+moves the scrolling margins while the cursor is saved, restoring a
+margin-relative cursor keeps it inside the new region.
+
+Switching screens keeps the live cursor and scrolling margins in place.
+Mode 47 keeps the text on both screens. Mode 1047 clears the alternate
+screen on exit. Mode 1049 saves the cursor and clears the alternate
+screen on entry, then restores the cursor on exit.
+
+The terminal palette affects the first 16 ANSI colors.
 The remaining indexed colors and explicit RGB sequences keep their values.
+
+Programs can query palette entries with OSC 4 and the default text,
+background and cursor colors with OSC 10, 11 and 12. The color scheme
+query `CSI ? 996 n` reports a dark theme. These queries are read-only.
 
 ![ANSI syntax colors and a continuous box border in bat](examples/gallery.png)
 
@@ -202,6 +262,11 @@ output. It needs no display and works over SSH. PNG, JPEG, GIF, BMP,
 QOI and static lossless WebP use the [image decoders](https://github.com/jihoop-lang/image#formats).
 The preview fits the available space. Scroll back to see it again.
 Erasing or writing over its cells removes the placement.
+
+`--imgcat` transmits the original bytes. When displaying an OSC 1337 file,
+jterm reads the EXIF orientation in JPEG, PNG or lossless WebP before
+calculating its size. Kitty PNG crops keep the sender's stored pixel
+coordinates.
 
 * [iTerm2 inline files](https://iterm2.com/documentation-images.html)
   use OSC 1337 with `File=inline=1`. Width and height accept cells,
@@ -255,6 +320,14 @@ show the calls in context.
    Call `jterm.close(t)` before releasing the arena or window. Closing a
    live session hangs up the PTY and reaps the child.
 
+If the host handles paste shortcuts, use `jterm.paste_key(code, mods)`
+to recognize them and call `jterm.request_paste(t)`. On success, route
+the next `gui.Clipboard` event to that session, including an empty reply.
+Send `gui.Focus(false)` when switching panes or call `jterm.cancel_paste(t)`
+when opening a local prompt. Discard replies for closed sessions. Hosts
+that deliver clipboard text directly can still use `jterm.event`. Only
+requests started through jterm can hold later keystrokes in order.
+
 ## Check a change
 
 Run specific cases from the workspace root. The PTY cases use local
@@ -273,21 +346,35 @@ The [optional groups](tests/optional.jhp) `headless` and `wayland` use
 `automation.jhp` from a sibling `../jway` checkout, Vulkan and the normal
 terminal fonts and keymap. Tests build the private Wayland compositor
 automatically. Each case has its own home, display socket and input channel.
-The `programs` case exercises the tui gallery, Jihoop REPL and Vim. Some cases
-also use Bash and tmux. Build the sibling programs for `shell` and `programs`.
+The `programs` case follows the selected color in the tui gallery, evaluates
+an expression in the Jihoop REPL and saves a file in Vim. The `shell` case
+checks that Ctrl+C reaches the foreground job. Neither case needs the
+optional Linux `/proc` task children files. Some cases also use Bash and tmux.
+Build the sibling programs for `shell` and `programs`.
+The `modified_keys` case records the exact PTY bytes. The `vim_keys` case
+requires `vi` to launch Vim with `modifyOtherKeys` support (tested on 9.1).
 
 ```sh
 jihoop -C jsh build
 jihoop -C tui build
 jihoop -C jterm test headless/shell headless/programs headless/clipboard
+jihoop -C jterm test headless/modified_keys headless/vim_keys
+jihoop -C jterm test grid/mode_queries grid/mode_aliases grid/mode_limits headless/mode_queries
+jihoop -C jterm test grid/synchronized_output render/sync_images
+jihoop -C jterm test headless/synchronized_output headless/sync_timeout
 jihoop -C jterm test headless/images
+jihoop -C jterm test grid/saved_origin grid/page_cursor headless/cursor_context
 jihoop -C jterm test headless/mouse headless/tmux headless/default headless/exit
+jihoop -C jterm test grid/theme_queries grid/palette_queries headless/color_queries
 ```
 
 `jihoop -C jterm test wayland/input` checks ordinary key input and Korean
 clipboard transfer with the compositor. `headless/clipboard` copies in both
 directions between two live jterm clients. `headless/mouse` uses a [Jihoop program](testing/mouse-reader.jhp)
 in raw terminal mode to check the exact bytes delivered to the PTY.
+The `paste` group checks input ordering, failure and cancellation.
+`wayland/paste_return` and `wayland/bracketed_paste` send the paste
+shortcut and Enter together on a private display.
 
 Use `wayland/composition` to check preedit cancellation on focus loss and
 the PTY bytes after each commit. `wayland/search` finds Hangul in scrollback,

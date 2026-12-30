@@ -45,6 +45,23 @@ pub fn test_images(ctx: *Context) {
     way.close(d)
 }
 
+// Receive theme reports before a cursor-position boundary and keep the next keystroke separate.
+pub fn test_color_queries(ctx: *Context) {
+    let d = session(ctx)
+    let expected: str = "\x1b]11;rgb:1919/1919/1818\x07\x1b]4;196;rgb:ffff/0000/0000\x1b\\\x1b[?997;1n\x1b[1;3R"
+    let reader: str = `set -e
+stty raw -echo
+printf 'ok\033[37;44m\033]11;?\007\033]4;196;?\033\\\033[?996n\033[6n'
+dd bs=1 count="$1" status=none of=reports
+dd bs=1 count=1 status=none of=key`
+    let w = term.open(d, ["sh", "-c", reader, "colors", format(ctx.mem, f"{expected.len}")])
+    term.wait_file("reports", expected)
+    way.type_text(w, "!")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "key"), "!")
+}
+
 // Pass Shift+Space through to jsh, recall history, resize, interrupt and build.
 pub fn test_shell(ctx: *Context) {
     let d = session(ctx)
@@ -65,10 +82,11 @@ fn main() { io.println("built") }
     way.resize(w, 772, 490)
     term.line(w, "stty size >dimensions")
     term.wait_file("dimensions", "20 74\n")
-    term.line(w, "sleep 20")
-    term.program(w, "sleep", true)
+    // Signal readiness after installing the handler in the foreground job.
+    term.line(w, `sh -c 'trap "echo ok >interrupted; exit" INT; echo ready >reading; read input'`)
+    term.wait_file("reading", "ready\n")
     way.key(w, "Ctrl+c")
-    term.program(w, "sleep", false)
+    term.wait_file("interrupted", "ok\n")
     term.line(w, `"$JIHOOP" build --offline`)
     term.line(w, "./out/demo >done")
     term.wait_file("done", "built\n")
@@ -76,30 +94,189 @@ fn main() { io.println("built") }
     way.close(d)
 }
 
+// A full-screen program can switch pages and return to a margin-relative cursor inside a live PTY.
+pub fn test_cursor_context(ctx: *Context) {
+    let d = session(ctx)
+    let expected: str = "\x1b[2;4R\x1b[2;4R\x1b[1;1R\x1b[2;4R\x1b[1;1R"
+    let reader: str = `set -e
+stty raw -echo
+printf '\033[3;10r\033[?6h\033[2;4H\0337\033[?6l\0338\033[6n'
+printf '\033[?1049h\033[6n\033[?6l\033[6n\033[?1049l\033[6n\033[H\033[6n'
+dd bs=1 count="$1" status=none of=positions
+dd bs=1 count=3 status=none of=message`
+    let w = term.open(d, ["sh", "-c", reader, "report", format(ctx.mem, f"{expected.len}")])
+    term.wait_file("positions", expected)
+    way.text(w, "한", "", -1, -1)
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "message"), "한")
+}
+
 // Navigate the tui gallery, Jihoop REPL and Vim before returning to the shell.
 pub fn test_programs(ctx: *Context) {
     let d = session(ctx)
     let w = term.shell(d)
-    term.line(w, `"$TUI_BIN"`)
-    term.program(w, "tui", true)
-    for key in ["Right", "Left", "q"] { way.key(w, key) }
-    term.program(w, "tui", false)
+    term.line(w, `"$TUI_BIN" && echo ok >gallery-exit`)
+    // Sample the solid row above the labels in the default 96×28 grid.
+    // An inactive label still uses the color of its card for the text.
+    let size = way.info(w)
+    let y = size.height * 9 / 20
+    let mint = size.width * 5 / 16
+    let apricot = size.width / 2
+    way.wait_pixels(w, fn img => px.at(img, size.width, mint, y) == 0x8edacb)
+    way.key(w, "Right")
+    way.wait_pixels(w, fn img => px.at(img, size.width, apricot, y) == 0xf0bc84)
+    way.key(w, "Left")
+    way.wait_pixels(w, fn img => px.at(img, size.width, mint, y) == 0x8edacb)
+    way.key(w, "q")
+    term.wait_file("gallery-exit", "ok\n")
     term.line(w, `"$JIHOOP" repl --en >repl-log`)
     term.wait_nonempty("repl-log")
     term.line(w, "6 * 7")
     term.line(w, ":quit")
-    term.line(w, "vi -u NONE -i NONE edited")
-    term.program(w, "vi", true)
+    // Vim can accept input once it has loaded the empty buffer and written it.
+    term.line(w, "vi -u NONE -i NONE -c 'w! vim-ready' edited && echo ok >vim-exit")
+    term.wait_file("vim-ready", "")
     expect(contains(read(ctx, "repl-log"), "42"))
     way.type_text(w, "ijterm")
     way.key(w, "Escape")
     term.line(w, ":wq")
     term.wait_file("edited", "jterm\n")
-    term.program(w, "vi", false)
+    term.wait_file("vim-exit", "ok\n")
     term.line(w, "echo restored >done")
     term.wait_file("done", "restored\n")
     term.finish(w)
     way.close(d)
+}
+
+// Follow Vim's key negotiation, preserving IME commits and restoring raw shell shortcuts.
+pub fn test_modified_keys(ctx: *Context) {
+    let d = session(ctx)
+    let enabled: str = "\x1b[>4;2m\x1b[0n"
+    let events: str = "\x1b[27;5;105~\t\x1b[27;6;73~\x1b[27;2;9~\x1b[27;3;120~한글!\x1b[200~복사\x1b[201~"
+    let reader: str = `set -e
+stty raw -echo
+printf '복사\033[?2004h\033[>4;2m\033[?4m\033[5n'
+dd bs=1 count="$1" status=none of=enabled
+dd bs=1 count="$2" status=none of=events
+printf '\033[?2004l\033[>4;m\033[?4m\033[5n'
+dd bs=1 count="$1" status=none of=disabled
+dd bs=1 count=3 status=none of=legacy`
+    let w = term.open(d, ["sh", "-c", reader, "keys", format(ctx.mem, f"{enabled.len}"), format(ctx.mem, f"{events.len}")])
+    term.wait_file("enabled", enabled)
+    way.drag(w, 16, 21, 48, 21, 1)
+    way.key(w, "Ctrl+Shift+c")
+    way.sync(w)
+    expect_equal(way.clipboard_get(d), "복사")
+    for key in ["Ctrl+i", "Tab", "Ctrl+Shift+i", "Shift+Tab", "Alt+x"] { way.key(w, key) }
+    way.text(w, "한글", "", -1, -1)
+    way.type_text(w, "!")
+    way.key(w, "Ctrl+Shift+v")
+    term.wait_file("disabled", "\x1b[>4;0m\x1b[0n")
+    expect_equal(read(ctx, "events"), events)
+    for key in ["Ctrl+i", "Tab", "Ctrl+c"] { way.key(w, key) }
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "legacy"), "\t\t\x03")
+}
+
+// Query and restore cursor-key and paste modes around a private full-screen program.
+pub fn test_mode_queries(ctx: *Context) {
+    let d = session(ctx)
+    let on: str = "\x1b[?1;1$y\x1b[?2004;1$y\x1b[?25;2$y\x1b[?1049;1$y"
+    let off: str = "\x1b[?1;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y"
+    let reader: str = `set -e
+stty raw -echo
+query() {
+    printf '\033[?1$p\033[?2004$p\033[?25$p\033[?1049$p'
+}
+printf '\033[?1049;1;2004h\033[?25l'
+query
+dd bs=1 count="$1" status=none of=enabled
+dd bs=1 count=3 status=none of=application
+printf '\033[?25h\033[?1;2004;1049l'
+query
+dd bs=1 count="$1" status=none of=disabled
+dd bs=1 count=4 status=none of=normal`
+    let w = term.open(d, ["sh", "-c", reader, "modes", format(ctx.mem, f"{on.len}")])
+    term.wait_file("enabled", on)
+    way.key(w, "Up")
+    term.wait_file("disabled", off)
+    expect_equal(read(ctx, "application"), "\x1bOA")
+    way.key(w, "Up")
+    way.type_text(w, "x")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "normal"), "\x1b[Ax")
+}
+
+// Keep the old frame through a multi-read redraw, a mode query and a local IME repaint.
+pub fn test_synchronized_output(ctx: *Context) {
+    let d = session(ctx)
+    let held: str = "\x1b[?2026;1$y\x1b[1;1R"
+    let reader: str = `set -e
+stty raw -echo
+printf '\033[48;2;35;102;164m\033[2J'
+dd bs=1 count=1 status=none of=start
+printf '\033[?2026h\033[48;2;234;30;60m\033[2J'
+dd if=/dev/zero bs=32768 count=1 status=none
+printf '\033[?2026$p\033[6n'
+dd bs=1 count="$1" status=none of=held
+dd bs=1 count=3 status=none of=commit
+printf '\033[48;2;34;102;51m\033[2J\033[?2026l'
+dd bs=1 count=1 status=none of=done`
+    let w = term.open(d, ["sh", "-c", reader, "batch", format(ctx.mem, f"{held.len}")])
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.at(img, width, 100, 20) == 0x2366a4)
+    way.type_text(w, "x")
+    term.wait_file("held", held)
+    let frame = way.info(w).frame
+    way.text(w, "", "하", 3, 3)
+    way.wait_pixels_after(w, frame, 3000, fn img => px.at(img, width, 100, 20) == 0x2366a4)
+    way.text(w, "한", "", -1, -1)
+    way.wait_pixels(w, fn img => px.at(img, width, 100, 20) == 0x226633)
+    way.type_text(w, "y")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "commit"), "한")
+}
+
+// A program that omits the closing sequence must not leave a quiet PTY frozen.
+pub fn test_sync_timeout(ctx: *Context) {
+    let d = session(ctx)
+    let reset: str = "\x1b[?2026;2$y"
+    let reader: str = `set -e
+stty raw -echo
+printf '\033[?2026h\033[48;2;35;102;164m\033[2J'
+dd bs=1 count=1 status=none of=key
+printf '\033[?2026$p'
+dd bs=1 count="$1" status=none of=mode`
+    let w = term.open(d, ["sh", "-c", reader, "timeout", format(ctx.mem, f"{reset.len}")])
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.at(img, width, 100, 20) == 0x2366a4)
+    way.type_text(w, "x")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "mode"), reset)
+}
+
+// Bind Ctrl+I and Tab separately in Vim, then type and save mixed input.
+pub fn test_vim_keys(ctx: *Context) {
+    let d = session(ctx)
+    write(ctx, "mapped", "baseline\n")
+    let w = term.open(d, ["vi", "-N", "-n", "-u", "NONE", "-i", "NONE",
+        "-c", "nnoremap <C-I> ACTRLI<Esc>", "-c", "nnoremap <Tab> ATAB<Esc>", "mapped"])
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.has(img, width, 30, 12, 55, 22, design.TEXT))
+    way.key(w, "Ctrl+i")
+    way.key(w, "Tab")
+    way.type_text(w, "A AbC! ")
+    way.text(w, "한글", "", -1, -1)
+    way.key(w, "Ctrl+[")
+    term.line(w, ":wq")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+    expect_equal(read(ctx, "mapped"), "baselineCTRLITAB AbC! 한글\n")
 }
 
 // Exchange UTF-8 between two terminal windows and paste into bash.
@@ -136,13 +313,25 @@ echo "echo from clipboard $(cat received) >pasted"; echo ok >printed; exec cat`]
     way.close(d)
 }
 
-// Send SGR drag, wheel and modified buttons while keeping Shift-selection local.
-pub fn test_mouse(ctx: *Context) {
+fn mouse_window(ctx: *Context) -> *way.Window {
     let reader = format(ctx.mem, f"{ctx.tmp}/reader")
     jihoop(ctx, ["build", "--offline", ctx.opt, "testing/mouse-reader.jhp", "-o", reader])
     let d = session(ctx)
     let w = term.open(d, [reader])
     term.wait_nonempty("ready")
+    w
+}
+
+fn recorded(ctx: *Context, w: *way.Window) -> str {
+    way.type_text(w, "!")
+    expect_equal(way.wait(w.app), 0)
+    way.close(w.display)
+    read(ctx, "events")
+}
+
+// Send SGR drag, wheel and modified buttons while keeping Shift-selection local.
+pub fn test_mouse(ctx: *Context) {
+    let w = mouse_window(ctx)
     way.motion(w, 36, 40)
     way.click_button(w, "middle")
     way.key_down(w, "Ctrl")
@@ -153,10 +342,88 @@ pub fn test_mouse(ctx: *Context) {
     way.key_down(w, "Shift")
     way.drag(w, 46, 18, 96, 18, 1)
     way.key_up(w, "Shift")
-    way.type_text(w, "!")
-    expect_equal(way.wait(w.app), 0)
-    way.close(d)
-    expect_equal(read(ctx, "events"), "ESC[<1;3;2MESC[<1;3;2mESC[<18;3;2MESC[<18;3;2mESC[<0;1;1MESC[<32;4;1MESC[<0;4;1mESC[<64;4;1M!")
+    expect_equal(recorded(ctx, w), "ESC[<1;3;2MESC[<1;3;2mESC[<18;3;2MESC[<18;3;2mESC[<0;1;1MESC[<32;4;1MESC[<0;4;1mESC[<64;4;1M!")
+}
+
+// Report each release and resume the previous drag while its button remains held.
+pub fn test_mouse_buttons(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 16, 17)
+    way.button(w, "left", true)
+    way.button(w, "right", true)
+    way.motion(w, 36, 17)
+    way.button(w, "left", false)
+    way.motion(w, 46, 17)
+    way.button(w, "middle", true)
+    way.motion(w, 56, 40)
+    way.button(w, "middle", false)
+    way.motion(w, 66, 40)
+    way.button(w, "right", false)
+    way.motion(w, 76, 40)
+    expect_equal(recorded(ctx, w), "ESC[<0;1;1MESC[<2;1;1MESC[<34;3;1MESC[<0;3;1mESC[<34;4;1MESC[<1;4;1MESC[<33;5;2MESC[<1;5;2mESC[<34;6;2MESC[<2;6;2m!")
+}
+
+// Shift-selection can overlap a reported right drag without consuming its release.
+pub fn test_mouse_selection(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 16, 17)
+    way.button(w, "right", true)
+    way.key_down(w, "Shift")
+    way.drag(w, 16, 17, 46, 17, 1)
+    way.key_up(w, "Shift")
+    way.motion(w, 56, 17)
+    way.button(w, "right", false)
+    expect_equal(recorded(ctx, w), "ESC[<2;1;1MESC[<34;5;1MESC[<2;5;1m!")
+}
+
+// Accumulate horizontal and vertical wheel fractions independently and preserve Ctrl.
+pub fn test_mouse_wheel(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 36, 40)
+    way.scroll(w, 0, -4)
+    way.scroll(w, -6, 0)
+    way.scroll(w, 0, -6)
+    way.scroll(w, -4, 0)
+    way.key_down(w, "Ctrl")
+    way.scroll(w, 0, 10)
+    way.key_up(w, "Ctrl")
+    way.key_down(w, "Shift")
+    way.scroll(w, 0, -10)
+    way.scroll(w, -6, 0)
+    way.key_up(w, "Shift")
+    way.scroll(w, -4, 0)
+    expect_equal(recorded(ctx, w), "ESC[<66;3;2MESC[<64;3;2MESC[<83;3;2M!")
+}
+
+// Closing Find while another button is held still completes that drag in the PTY.
+pub fn test_mouse_find(ctx: *Context) {
+    let w = mouse_window(ctx)
+    let size = way.info(w)
+    let y = size.height - 20
+    way.motion(w, 36, 40)
+    way.button(w, "right", true)
+    way.key(w, "Ctrl+Shift+f")
+    way.wait_pixels(w, fn img => px.at(img, size.width, 0, y) == design.PANEL)
+    way.motion(w, size.width - 22, y)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, size.width, 0, y) != design.PANEL)
+    way.motion(w, 56, 40)
+    way.button(w, "right", false)
+    expect_equal(recorded(ctx, w), "ESC[<2;3;2MESC[<34;5;2MESC[<2;5;2m!")
+}
+
+// Losing focus closes a reported drag once at its last position.
+pub fn test_mouse_focus(ctx: *Context) {
+    let w = mouse_window(ctx)
+    way.motion(w, 36, 40)
+    way.button(w, "left", true)
+    way.button(w, "right", true)
+    way.blur(w)
+    way.focus(w)
+    way.motion(w, 66, 40)
+    way.button(w, "right", false)
+    way.button(w, "left", false)
+    expect_equal(recorded(ctx, w), "ESC[<0;3;2MESC[<2;3;2MESC[<2;3;2mESC[<0;3;2m!")
 }
 
 fn windows(ctx: *Context, socket: str) -> str {

@@ -34,3 +34,12 @@ gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오�
    다시 그리고 −1이면 재생할 프레임이 없습니다. 아레나나 창을 해제하기 전에
    `jterm.close(t)`를 호출하세요. 실행 중인 세션을 닫으면 PTY 연결을 끊고
    자식 프로세스를 회수합니다.
+
+호스트가 붙여넣기 단축키를 처리한다면 `jterm.paste_key(code, mods)`로
+확인하고 `jterm.request_paste(t)`를 호출하세요. 요청이 성공하면 다음
+`gui.Clipboard` 이벤트를 응답이 비어 있어도 같은 세션에 전달하세요.
+다른 창 영역으로 옮길 때는 `gui.Focus(false)`를 보내고, 자체 입력창을
+열 때는 `jterm.cancel_paste(t)`를 호출하세요. 이미 닫힌 세션의 응답은
+버리세요. 호스트가 직접 읽은 클립보드 텍스트도 기존처럼 `jterm.event`로
+전달할 수 있습니다. 이어서 누른 키까지 순서대로 보내려면 붙여넣기
+요청을 jterm에서 시작하세요.

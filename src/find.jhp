@@ -15,6 +15,7 @@ pub struct Prompt {
     active: bool, matched: bool
     field: *widgets.Field, status: *mem.Buffer
     finder: search.Finder
+    private queued: bool, private offset: i64
     private face: *ui.Face
     private controls: ui.Controls, private actions: [3]ui.Rect
 }
@@ -28,6 +29,7 @@ pub fn create(a: *mem.Arena) -> *Prompt {
 
 fn message(p: *Prompt, text: *u8) {
     p.matched = false
+    p.queued = false
     p.status.len = 0
     mem.append_string(p.status, text)
 }
@@ -38,8 +40,20 @@ fn clear(p: *Prompt) {
 }
 
 fn edit(p: *Prompt, t: *term.Terminal, event: ui.Event) {
-    match widgets.edit(p.field, t.window, event) {
-        widgets.Changed => { message(p, "") }
+    let f = p.field
+    let cursor = f.cursor
+    let anchor = f.anchor
+    let resume = match event { ui.Clipboard(_, _) => p.queued, _ => false }
+    let change = widgets.edit(f, t.window, event)
+    if f.discard || f.pending.len != 0 || f.cursor != cursor || f.anchor != anchor { p.queued = false }
+    match change {
+        widgets.Changed => {
+            message(p, "")
+            if resume {
+                let hit = search.locate_offset(&p.finder, &t.grid, f.input.data, f.input.len, p.offset)
+                show(p, t, hit)
+            }
+        }
         widgets.InvalidText => { message(p, "Use one line") }
         widgets.TooLong => { message(p, "512 byte limit") }
         widgets.PasteUnavailable => { message(p, "No paste") }
@@ -57,11 +71,7 @@ fn reveal(g: *grid.Grid, hit: view.Selection) {
     g.page.offset = grid.clamp(margin - hit.start_y, 0, g.page.history)
 }
 
-fn submit(p: *Prompt, t: *term.Terminal, newer: bool) {
-    if p.field.pending.len != 0 || (p.field.paste && !p.field.discard) { return }
-    if p.field.input.len == 0 { message(p, "Type text"); return }
-    let anchor = if p.matched { t.view.selected } else { zeroed(view.Selection) }
-    let result = search.locate(&p.finder, &t.grid, p.field.input.data, p.field.input.len, anchor, newer)
+fn show(p: *Prompt, t: *term.Terminal, result: search.Result) {
     if result.count == 0 { message(p, "No match"); return }
     t.view.selected = result.selected
     reveal(&t.grid, result.selected)
@@ -72,6 +82,21 @@ fn submit(p: *Prompt, t: *term.Terminal, newer: bool) {
     mem.append_int(p.status, result.count)
 }
 
+fn submit(p: *Prompt, t: *term.Terminal, newer: bool) {
+    if p.field.pending.len != 0 { return }
+    if p.field.paste && !p.field.discard {
+        // A pasted query starts a new search. The first step selects
+        // either the oldest (0) or newest (-1) occurrence.
+        if p.queued { p.offset += if newer { 1 } else { -1 } }
+        else { p.offset = if newer { 0 } else { -1 } }
+        p.queued = true
+        return
+    }
+    if p.field.input.len == 0 { message(p, "Type text"); return }
+    let anchor = if p.matched { t.view.selected } else { zeroed(view.Selection) }
+    show(p, t, search.locate(&p.finder, &t.grid, p.field.input.data, p.field.input.len, anchor, newer))
+}
+
 fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
     let c = if code < 128 { ascii_lower(code as u8) } else { 0 as u8 }
     let shortcut = mods == (ui.CTRL | ui.SHIFT)
@@ -79,7 +104,7 @@ fn key(p: *Prompt, t: *term.Terminal, code: i64, mods: i64) -> bool {
     if !p.active && !toggle { return false }
     t.dirty = true
     if toggle || code == 27 {
-        if p.active { widgets.retire(p.field) }
+        if p.active { widgets.retire(p.field) } else { term.cancel_paste(t) }
         clear(p)
         p.active = !p.active
         p.controls = zeroed(ui.Controls)
@@ -115,7 +140,7 @@ pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
     match e {
         ui.Stroke(code, mods) => { return key(p, t, code, mods) }
         ui.Clipboard(_, _) => {
-            if !p.field.paste { return p.active }
+            if !p.field.paste { return p.active && !t.discard_paste }
             edit(p, t, e)
             return true
         }
@@ -124,7 +149,9 @@ pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
         ui.Focus(_) => { if p.active { pointer(p, t, e) } }
         ui.Click(_, _) => { if p.active { pointer(p, t, e); return true } }
         ui.Release(_, _) => {
-            if p.active && t.pressed == 0 { pointer(p, t, e); return true }
+            // Complete local clicks even while a secondary button belongs
+            // to the child. It may also be waiting for a primary release.
+            if p.active { pointer(p, t, e); return t.pressed == 0 }
         }
         ui.MouseButton(_, down, _, _) => { return p.active && (down || t.pressed == 0) }
         ui.Motion(_, _) => { if p.active { pointer(p, t, e); return true } }

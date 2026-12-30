@@ -51,7 +51,7 @@ fn prepare(v: *View, g: *grid.Grid, w: *ui.Window, input: bool) -> bool {
     if t == null { return false }
     // Overlays and animation may change outside a cell, including the
     // frame that removes them. Fall back to a full repaint in those cases.
-    let simple = input && !scrollbar.active(&v.rail) && v.pending.len == 0 &&
+    let simple = input && (g.page.history == 0 || !scrollbar.active(&v.rail)) && v.pending.len == 0 &&
                  g.page.offset == 0 && g.art.count == 0 &&
                  v.area.x == 0 && v.area.y == 0 && v.area.width == w.width && v.area.height == w.height
     let reuse = simple && t.ready && t.cols == g.cols && t.rows == g.rows &&
@@ -176,7 +176,7 @@ pub fn copy_selection(v: *View, g: *grid.Grid, out: *mem.Buffer) -> bool {
 fn scroll_track(v: *View, g: *grid.Grid) -> ui.Rect {
     let area = v.area
     let height = g.rows * v.ch
-    if g.page.history == 0 || g.alternate || height <= 12 || area.height < PAD_Y + height ||
+    if g.alternate || height <= 12 || area.height < PAD_Y + height ||
        area.width - 12 < PAD_X + g.cols * v.cw {
         return zeroed(ui.Rect)
     }
@@ -387,7 +387,7 @@ fn cells(w: *ui.Window, v: *View, g: *grid.Grid, mode: Mode) -> bool {
 // pointer hit testing, the grid, the scrollbar and the IME rectangle.
 fn render(w: *ui.Window, v: *View, g: *grid.Grid, mode: Mode) -> bool {
     if !ui.clip(w, v.area) { return false }
-    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, g, mode)
+    let ok = ui.fill(w, v.area, grid.BG) && cells(w, v, grid.viewport(g), mode)
     ui.unclip(w) && ok
 }
 

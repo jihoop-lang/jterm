@@ -35,3 +35,11 @@ show the calls in context.
    or −1 when idle. Pass monotonic milliseconds and repaint at zero.
    Call `jterm.close(t)` before releasing the arena or window. Closing a
    live session hangs up the PTY and reaps the child.
+
+If the host handles paste shortcuts, use `jterm.paste_key(code, mods)`
+to recognize them and call `jterm.request_paste(t)`. On success, route
+the next `gui.Clipboard` event to that session, including an empty reply.
+Send `gui.Focus(false)` when switching panes or call `jterm.cancel_paste(t)`
+when opening a local prompt. Discard replies for closed sessions. Hosts
+that deliver clipboard text directly can still use `jterm.event`. Only
+requests started through jterm can hold later keystrokes in order.
