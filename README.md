@@ -1,4 +1,4 @@
-# jterm 0.7.0
+# jterm 0.8.0
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [Korean](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
@@ -7,7 +7,11 @@ one shell or program on its own pseudo-terminal (PTY). The `gui` library
 handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
 
-**In 0.7.0** double-click a word or triple-click a wrapped line to select
+**In 0.8.0** the terminal reflows wrapped output on resize and keeps
+pasted text ahead of the next keystroke. Full-screen applications can
+request mouse reports, modified keys and synchronized screen updates.
+
+Double-click a word or triple-click a wrapped line to select
 it. Drag the scrollbar at the right edge to revisit earlier output.
 Press **Ctrl+Shift+F** to [find text](#find-earlier-output) and use the
 arrow buttons or keys to move between matches.
