@@ -1,6 +1,6 @@
 // A terminal has its own bounded image store, shared by its two pages.
 // The decoder supplies pixels. A window texture is only needed at paint time.
-import gui as ui
+import "display.jhp" as ui
 import image as codec
 import compress
 import "transfer.jhp" as wire
@@ -8,7 +8,7 @@ import "../pixels.jihoop" { expandRgb }
 import std.arena as mem
 import std.bytes { copy_bytes, equal_bytes }
 
-const BUDGET = 67108864
+const BUDGET = ui.BUDGET
 const SLOTS = 32
 const PLACEMENTS = 64
 

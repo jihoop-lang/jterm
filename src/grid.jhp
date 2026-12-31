@@ -2,17 +2,17 @@ import std.arena as mem
 import std.bytes { copy_bytes }
 import std.text { split }
 import tui
-import gui as ui
+import "display.jhp" as ui
 import gui.design as d
-import libjihoop.linux { os_millis }
+import std.time { millis }
 import "transfer.jhp" as wire
 import "pictures.jhp" as pictures
 
 pub const BG = d.CANVAS
 pub const FG = d.TEXT
-pub const WIDTH = 512
-pub const HEIGHT = 256
-const LINES = 1024
+include "grid_limits.jhp"
+pub const WIDTH = COLUMN_LIMIT
+pub const HEIGHT = ROW_LIMIT
 
 pub struct Style {
     fg: i64, bg: i64
@@ -33,7 +33,7 @@ pub struct Cell {
 // A wrap can fall inside a tab or one column before a wide character.
 // Layout-only wraps keep the cursor or background beyond the last text.
 type Ending = HardBreak | TextWrap | LayoutWrap
-struct Row { cells: [WIDTH]Cell, ending: Ending, wrap_at: u16 }
+struct Row { cells: [COLUMN_LIMIT]Cell, ending: Ending, wrap_at: u16 }
 struct Saved {
     x: i64, y: i64, ink: Style, wrap: bool, origin: bool
     graphics: bool, g1_graphics: bool, shifted: bool
@@ -47,7 +47,7 @@ pub struct Grid {
     ink: Style, graphics: bool, last: Cell
     // graphics designates G0. Shift Out selects G1 until the next Shift In.
     private g1_graphics: bool, private shifted: bool
-    upper: i64, lower: i64, tabs: [WIDTH]bool
+    upper: i64, lower: i64, tabs: [COLUMN_LIMIT]bool
     hidden: bool, cursor: i64, autowrap: bool, origin: bool, insert: bool
     app_keys: bool, modify_keys: i64, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
     mode: i64, params: [32]i64, sub: [32]bool, index: i64, prefix: u8, intermediate: u8
@@ -155,7 +155,7 @@ fn hold_frame(g: *Grid) {
     }
     pictures.hold(g.art, f.art)
     // Repeated set requests cannot extend an unfinished batch forever.
-    g.sync_until = os_millis() + 1000
+    g.sync_until = millis() + 1000
 }
 
 pub fn show_frame(g: *Grid) {

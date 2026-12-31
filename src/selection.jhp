@@ -1,4 +1,4 @@
-import gui as ui
+import "display.jhp" as ui
 import "grid.jhp" as grid
 import std.arena as mem
 

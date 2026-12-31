@@ -1,0 +1,7 @@
+// Desktop bindings for the shared VT grid and input encoder.
+pub import gui.mod { Window, Playback, Rect, rect, fit_image, free_playback, CLIPBOARD_LIMIT,
+    ALT, CTRL, SHIFT, SUPER, LEFT, RIGHT, UP, DOWN, HOME, END, INSERT, DELETE, PAGE_UP, PAGE_DOWN, F1, F12 }
+
+pub const FILE_LIMIT = 16777216
+pub const PIXEL_LIMIT = 8388608
+pub const BUDGET = 67108864

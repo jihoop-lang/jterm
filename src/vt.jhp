@@ -305,7 +305,7 @@ fn csi(g: *Grid, b: u8) {
     if b == 'I' { tab(g, n) }
     if b == 'Z' { tab(g, -n) }
     if b == 'g' && v == 0 { set_tab(g, false) }
-    if b == 'g' && v == 3 { g.tabs = zeroed([WIDTH]bool) }
+    if b == 'g' && v == 3 { g.tabs = zeroed([COLUMN_LIMIT]bool) }
     if b == '@' { shift(g, n) }
     if b == 'P' { shift(g, -n) }
     if b == 'r' {

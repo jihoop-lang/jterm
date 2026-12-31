@@ -1,0 +1,39 @@
+// A native window shares the terminal's VT decoder and reflow engine.
+// Bound both pages, the reflow workspace and the image cache for guests.
+pub import gui.jihoox { Window, Rect, rect, CTRL, SHIFT, LEFT, RIGHT, UP, DOWN, HOME, END, DELETE, PAGE_UP, PAGE_DOWN }
+import canvas.cpu { bounded }
+import image as codec
+
+pub const FILE_LIMIT = 1048576
+pub const PIXEL_LIMIT = 262144
+pub const BUDGET = 2097152
+pub const CLIPBOARD_LIMIT = 65536
+
+// Keep reserved terminal input codes outside the native navigation range.
+// The current Jihoox keyboard reports Ctrl and Shift only.
+pub const ALT = 4
+pub const SUPER = 8
+pub const INSERT = 0x110010
+pub const F1 = 0x110020
+pub const F12 = F1 + 11
+
+// The CPU surface can read the first bitmap directly. No second copy
+// or persistent device texture is retained for a visible placement.
+pub struct Playback { sequence: *codec.Sequence }
+
+pub fn free_playback(w: *Window, p: *Playback) {
+    codec.close(p.sequence)
+    p.sequence = null
+}
+
+pub fn fit_image(width: i64, height: i64, box: Rect) -> Rect {
+    if !bounded(box) || width < 1 || height < 1 || width > 8192 || height > 8192 ||
+        box.width < 1 || box.height < 1 { return zeroed(Rect) }
+    var w = box.width
+    var h = box.height
+    if width * h > height * w { h = (height * w + width / 2) / width }
+    else { w = (width * h + height / 2) / height }
+    if w == 0 { w = 1 }
+    if h == 0 { h = 1 }
+    rect(box.x + (box.width - w) / 2, box.y + (box.height - h) / 2, w, h)
+}

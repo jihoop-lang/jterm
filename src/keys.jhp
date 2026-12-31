@@ -1,4 +1,4 @@
-import gui as ui
+import "display.jhp" as ui
 import std.arena { Buffer, append, append_string, append_int, push }
 import std.utf8
 import "../input.jihoop" { inputCode }

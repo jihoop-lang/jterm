@@ -4,8 +4,7 @@ import "base64.jhp" as base64
 import std.arena as mem
 import std.bytes { ascii_digit, equal, has_prefix }
 
-pub const FILE_LIMIT = 16777216
-pub const PIXEL_LIMIT = 8388608
+pub import "display.jhp" { FILE_LIMIT, PIXEL_LIMIT }
 const HEADER_LIMIT = 1024
 
 pub struct Size { value: i64, unit: u8 }
