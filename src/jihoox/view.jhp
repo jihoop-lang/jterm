@@ -1,0 +1,278 @@
+import gui.jihoox as g
+import "../grid.jhp" as grid
+import "../selection.jhp" as select
+import "console.jhp" as term
+import "layout.jhp" as layout
+import "input.jhp" as input
+import std.arena as mem
+import std.bytes { copy_bytes, equal_bytes }
+
+const BAR = 0x101110
+const PANEL = 0x252624
+const SOFT = 0x343633
+const TEXT = 0xf3f0e9
+const DIM = 0xb1b5ad
+const ACCENT = 0xff915e
+const GREEN = 0x83deba
+const SELECTED = 0x365f64
+
+struct Row { cells: *grid.Cell, cursor: i64, marked: bool }
+
+pub struct View {
+    fonts: g.Fonts
+    private area: *mem.Arena, temp: *mem.Arena, rows: [var]Row
+    private width: i64, height: i64, raw: bool, korean: bool, ended: bool
+    private focus: bool, confirm: bool, history: i64, offset: i64
+    private surface: *g.Surface, ok: bool
+}
+
+pub fn load(v: *View, path: str) -> bool {
+    if !g.load(&v.fonts, path) { return false }
+    v.area = mem.arena()
+    v.temp = mem.arena()
+    true
+}
+
+pub fn release(v: *View) {
+    mem.release(v.area)
+    mem.release(v.temp)
+    g.unload(&v.fonts)
+}
+
+fn fill(v: *View, box: g.Rect, color: i64) {
+    if !g.fill(v.surface, box, color) { v.ok = false }
+}
+
+fn round(v: *View, box: g.Rect, radius: i64, color: i64) {
+    if !g.rounded(v.surface, box, radius, color) { v.ok = false }
+}
+
+fn damage(v: *View, box: g.Rect) {
+    if !g.damage(v.surface, box) { v.ok = false }
+}
+
+fn clip(v: *View, box: g.Rect) {
+    if !g.clip(v.surface, box) { v.ok = false }
+}
+
+fn end(v: *View) {
+    if !g.unclip(v.surface) { v.ok = false }
+}
+
+fn text(v: *View, style: i64, size: i64, x: i64, y: i64, color: i64, value: str) {
+    if !g.text(v.surface, &v.fonts, style, size, x, y, color, value) { v.ok = false }
+}
+
+fn label(v: *View, r: g.Rect, style: i64, size: i64, color: i64, value: str, align: i64) {
+    if r.width <= 0 || r.height <= 0 { return }
+    let gap = r.width - g.measure(&v.fonts, style, size, value)
+    let x = r.x + (if align < 0 { 0 } else if align > 0 { gap } else { gap / 2 })
+    let y = r.y + (r.height - g.line_height(&v.fonts, style, size)) / 2
+    clip(v, r)
+    text(v, style, size, x, y, color, value)
+    end(v)
+}
+
+fn button(v: *View, r: g.Rect, value: str, bg: i64, fg: i64) {
+    if r.width <= 0 || r.height <= 0 { return }
+    round(v, r, 6, bg)
+    label(v, r, g.BOLD, 13, fg, value, 0)
+}
+
+fn header(v: *View, l: *layout.Layout, t: *term.Terminal) {
+    let r = l.header
+    if r.height == 0 { return }
+    damage(v, r)
+    fill(v, r, BAR)
+    fill(v, g.rect(0, 47, r.width, 1), SOFT)
+    round(v, g.rect(14, 11, 28, 26), 6, ACCENT)
+    if !g.line(v.surface, 20, 18, 25, 23, 2, BAR) ||
+        !g.line(v.surface, 20, 28, 25, 23, 2, BAR) { v.ok = false }
+    fill(v, g.rect(27, 28, 8, 2), BAR)
+    label(v, g.rect(52, 0, 63, 47), g.BOLD, 18, TEXT, "Jterm", -1)
+    let right = if l.copy.width > 0 { l.copy.x } else { l.language.x }
+    if right >= 185 {
+        fill(v, g.rect(120, 15, 1, 18), SOFT)
+        label(v, g.rect(136, 0, right - 146, 47), g.MONO, 14, DIM, t.title, -1)
+    }
+    button(v, l.copy, term.label(t, "Copy", "복사"), PANEL, TEXT)
+    button(v, l.paste, term.label(t, "Paste", "붙여넣기"), PANEL, TEXT)
+    if t.keyboard.enabled { button(v, l.language, "한", 0x403024, ACCENT) }
+    else { button(v, l.language, "EN", PANEL, DIM) }
+    let x = l.close.x + 15
+    if !g.line(v.surface, x - 5, 19, x + 5, 29, 2, DIM) ||
+        !g.line(v.surface, x + 5, 19, x - 5, 29, 2, DIM) { v.ok = false }
+}
+
+fn draft(v: *View, l: *layout.Layout, t: *term.Terminal) {
+    let r = l.footer
+    let value = input.line(t)
+    let point = t.point
+    if point < 0 || point > value.len { return }
+    let pos = g.caret(&v.fonts, g.MONO, layout.SIZE, value, point)
+    let left = if r.width >= 300 { 82 } else { 8 }
+    if left > 8 {
+        label(v, g.rect(13, r.y, 62, r.height), g.BOLD, 13, GREEN, term.label(t, "Input", "입력"), -1)
+    }
+    if r.width <= left + 8 { return }
+    let box = g.rect(left, r.y + 3, r.width - left - 8, r.height - 6)
+    round(v, box, 4, SOFT)
+    clip(v, box)
+    let x = left + 7 - grid.clamp(pos + 3 * l.cell + 8 - box.width, 0, pos)
+    let y = r.y + (r.height - g.line_height(&v.fonts, g.MONO, layout.SIZE)) / 2
+    if point > 0 { text(v, g.MONO, layout.SIZE, x, y, TEXT, value[..point]) }
+    let shift = if t.active { 2 * l.cell } else { 0 }
+    if point < value.len { text(v, g.MONO, layout.SIZE, x + pos + shift, y, TEXT, value[point..]) }
+    if t.active {
+        text(v, g.MONO, layout.SIZE, x + pos, y, ACCENT, input.preedit(t))
+        fill(v, g.rect(x + pos, y + l.step - 3, shift, 2), ACCENT)
+    } else { fill(v, g.rect(x + pos, y, 2, l.step - 4), ACCENT) }
+    end(v)
+}
+
+fn footer(v: *View, l: *layout.Layout, t: *term.Terminal) {
+    let r = l.footer
+    if r.height == 0 { return }
+    let w = r.width
+    damage(v, r)
+    fill(v, r, PANEL)
+    fill(v, g.rect(0, r.y, w, 1), SOFT)
+    if !t.raw && !t.ended && !t.eof && t.notice == "" { draft(v, l, t); return }
+    let status = if t.ended { ACCENT } else { GREEN }
+    round(v, g.rect(14, r.y + 13, 8, 8), 4, status)
+    let pos = t.grid.page.offset
+    var message = term.label(t, "Running", "실행 중")
+    if t.ended {
+        message = if t.ko { format(v.temp, f"종료 코드 {t.code}    Enter 닫기") }
+        else { format(v.temp, f"Exit {t.code}    Enter to close") }
+    } else if t.eof { message = term.label(t, "Input closed", "입력 종료") }
+    else if t.notice != "" { message = t.notice }
+    else if pos > 0 {
+        message = if t.ko { format(v.temp, f"이전 출력   {pos}줄 위") }
+        else { format(v.temp, f"History   {pos} lines up") }
+    } else if w >= 610 {
+        message = term.label(t, "Ctrl Shift K  Korean      Shift PgUp  History", "Ctrl Shift K  한영 전환      Shift PgUp  이전 출력")
+    }
+    let margin = if w >= 320 { 125 } else { 8 }
+    label(v, g.rect(32, r.y, w - margin - 32, r.height), g.REGULAR, 13, TEXT, message, -1)
+    if w >= 320 {
+        let size = format(v.temp, f"{l.cols} x {l.rows}")
+        label(v, g.rect(w - 123, r.y, 106, r.height), g.MONO, 13, DIM, size, 1)
+    }
+}
+
+fn review(v: *View, l: *layout.Layout, t: *term.Terminal) {
+    let r = l.dialog
+    if !g.overlay(v.surface, g.bounds(v.surface), 0, 0x080806, 175) { v.ok = false }
+    round(v, r, 12, PANEL)
+    clip(v, r)
+    label(v, g.rect(r.x + 12, r.y + 10, r.width - 24, 31), g.BOLD, 18, TEXT,
+        term.label(t, "End this session?", "세션을 종료할까요?"), -1)
+    if r.height >= 108 {
+        label(v, g.rect(r.x + 12, r.y + 40, r.width - 24, 24), g.REGULAR, 13, DIM,
+            term.label(t, "The running program will stop.", "실행 중인 프로그램도 함께 종료됩니다."), -1)
+    }
+    if l.cancel.width > 0 {
+        button(v, l.cancel, term.label(t, "Cancel", "취소"), SOFT, TEXT)
+        button(v, l.stop, term.label(t, "End", "종료"), ACCENT, BAR)
+    }
+    end(v)
+}
+
+fn draw_row(v: *View, l: *layout.Layout, source: *grid.Grid, t: *term.Terminal, index: i64,
+    selection: select.Selection, prev: *Row, full: bool) {
+    let p = &source.page
+    let logical = index - p.offset
+    let row = grid.at(source, 0, logical)
+    if row == null { v.ok = false; return }
+    let cursor = if !source.hidden && !t.ended && t.raw && p.offset == 0 && index == p.y { p.x } else { -1 }
+    let marked = selection.active && logical >= selection.start_y && logical <= selection.end_y
+    let bytes = size_of(grid.Cell) * source.cols
+    if !full && cursor == -1 && prev.cursor == -1 && !marked && !prev.marked &&
+        equal_bytes(row as *u8, prev.cells as *u8, bytes) { return }
+    copy_bytes(prev.cells as *u8, row as *u8, bytes)
+    prev.cursor = cursor
+    prev.marked = marked
+    let y = l.body.y + l.step * index
+    let box = g.rect(l.body.x, y, l.body.width, l.step)
+    damage(v, box)
+    clip(v, box)
+    fill(v, box, grid.BG)
+    let top = y + (l.step - g.line_height(&v.fonts, g.MONO, layout.SIZE)) / 2
+    for x in 0..source.cols {
+        let c = row + x
+        let width = c.width as i64
+        if width <= 0 { continue }
+        let n = c.bytes as i64
+        let here = cursor >= x && cursor < x + width && !t.active
+        let selected = select.contains(selection, x, logical, width)
+        if !here && !selected && n == 0 && c.bg as i64 == grid.BG { continue }
+        let left = l.body.x + x * l.cell
+        let cell = g.rect(left, y, width * l.cell, l.step)
+        let block = here && t.focus && source.cursor <= 2
+        let ink = if block { BAR } else if selected { TEXT } else { c.fg as i64 }
+        let bg = if block { ACCENT } else if selected { SELECTED } else { c.bg as i64 }
+        if bg != grid.BG { fill(v, cell, bg) }
+        if n > 0 && n <= c.text.len {
+            let style = if (c.flags & grid.BOLD) != 0 { g.MONO_BOLD } else { g.MONO }
+            text(v, style, layout.SIZE, left, top, ink, str(c.text[..n]))
+        }
+        if (c.flags & grid.UNDERLINE) != 0 { fill(v, g.rect(left, y + l.step - 2, cell.width, 1), ink) }
+        if (c.flags & grid.STRIKE) != 0 { fill(v, g.rect(left, y + l.step / 2, cell.width, 1), ink) }
+        if here && !block {
+            if !t.focus {
+                if !g.stroke(v.surface, cell, 0, 1, ACCENT) { v.ok = false }
+            } else if source.cursor > 4 { fill(v, g.rect(left, y + 1, 2, l.step - 2), ACCENT) }
+            else { fill(v, g.rect(left, y + l.step - 3, cell.width, 2), ACCENT) }
+        }
+    }
+    if t.active && cursor >= 0 {
+        let x = l.body.x + grid.clamp(cursor, 0, source.cols - 2) * l.cell
+        fill(v, g.rect(x, y, l.cell * 2, l.step), 0x473329)
+        text(v, g.MONO, layout.SIZE, x, top, ACCENT, input.preedit(t))
+        fill(v, g.rect(x, y + l.step - 2, l.cell * 2, 2), ACCENT)
+    }
+    end(v)
+}
+
+pub fn render(v: *View, t: *term.Terminal, s: *g.Surface, l: *layout.Layout) -> bool {
+    let source = grid.viewport(&t.grid)
+    if source.rows != l.rows || source.cols != l.cols || l.rows < 1 || l.cols < 2 { return false }
+    mem.reset_arena(v.temp)
+    v.surface = s
+    v.ok = true
+    let resized = v.width != s.width || v.height != s.height
+    let full = resized || v.confirm || t.confirm
+    if resized {
+        mem.reset_arena(v.area)
+        let rows = mem.alloc_slice(Row, v.area, l.rows)
+        for i in 0..rows.len { rows[i].cells = mem.alloc_array(grid.Cell, v.area, l.cols) }
+        v.rows = rows
+    }
+    if full {
+        if !g.clear(s, grid.BG) { return false }
+        damage(v, g.bounds(s))
+    } else { g.reset_damage(s); damage(v, zeroed(g.Rect)) }
+    if full || v.korean != t.keyboard.enabled { header(v, l, t) }
+    let selection = select.ordered(t.selected)
+    let previous = v.rows
+    for i in 0..previous.len { draw_row(v, l, source, t, i, selection, &previous[i], full) }
+    if s.width >= 64 && (full || v.offset != source.page.offset || v.history != source.page.history) {
+        fill(v, l.rail, grid.BG)
+        damage(v, l.rail)
+        if source.page.history > 0 { round(v, layout.thumb(l, t), 2, if source.page.offset > 0 { ACCENT } else { SOFT }) }
+    }
+    footer(v, l, t)
+    if t.confirm { review(v, l, t) }
+    v.width = s.width
+    v.height = s.height
+    v.offset = source.page.offset
+    v.history = source.page.history
+    v.korean = t.keyboard.enabled
+    v.raw = t.raw
+    v.ended = t.ended
+    v.focus = t.focus
+    v.confirm = t.confirm
+    t.dirty = false
+    v.ok && g.balanced(s)
+}

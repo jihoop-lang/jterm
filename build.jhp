@@ -1,4 +1,4 @@
-import std.build { Context, jihoop, program }
+import std.build { Context, jihoop, program, mkdir, run }
 import "development.jhp" as development
 
 // Build the terminal and link fonts from the selected gui revision.
@@ -14,3 +14,10 @@ pub fn compositor(ctx: *Context) { jihoop(ctx, ["-C", "../jway", "build", "--off
 
 // Build the optional EGL importer for the private server.
 pub fn egl(ctx: *Context) { jihoop(ctx, ["-C", "../jway", "build", "egl", "--offline", ctx.opt]) }
+
+// The child compiler needs the full native Jihoox service set.
+pub fn jihoox(ctx: *Context) {
+    mkdir(ctx, "out/jihoox")
+    run(ctx, [ctx.compiler, "build", "--offline", ctx.opt, "--target", "jihoox",
+            "--services", "all", "src/jihoox/main.jhp", "-o", "out/jihoox/jterm"])
+}

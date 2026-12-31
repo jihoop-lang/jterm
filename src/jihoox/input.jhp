@@ -1,0 +1,234 @@
+import gui.jihoox as g
+import jihoox.dubeol
+import "../display.jhp" as codes
+import "../keys.jhp" as keys
+import "../grid.jhp" as grid
+import "../selection.jhp" as select
+import "console.jhp" as term
+import std.bytes { ascii_lower, copy_into, move_within }
+import std.string { view }
+import std.arena as mem
+import std.utf8
+import tui
+
+pub fn preedit(t: *term.Terminal) -> str {
+    if t.active { str(t.syllable[..]) } else { "" }
+}
+
+pub fn line(t: *term.Terminal) -> str {
+    let n = t.used
+    if n < 1 || n > t.draft.len { return "" }
+    str(t.draft[..n])
+}
+
+fn replace(t: *term.Terminal, from: i64, end: i64, data: []u8) -> bool {
+    let n = t.used
+    let bytes = t.draft
+    if from < 0 || end < from || end > n || n > bytes.len || from > bytes.len { return false }
+    let kept = n - (end - from)
+    if data.len > bytes.len - kept {
+        t.notice = term.label(t, "Input line full", "한 줄에 입력할 수 있는 길이를 넘었습니다")
+        return false
+    }
+    let point = from + data.len
+    if !move_within(bytes, point, end, n - end) || !copy_into(bytes[from..], data) { return false }
+    t.used = kept + data.len
+    t.point = point
+    true
+}
+
+fn insert(t: *term.Terminal, data: []u8) -> bool {
+    if t.raw { return term.send(t, data) }
+    replace(t, t.point, t.point, data)
+}
+
+fn finish(t: *term.Terminal) {
+    dubeol.finish(&t.keyboard)
+    t.active = false
+}
+
+pub fn commit(t: *term.Terminal) -> bool {
+    if t.active && !insert(t, t.syllable[..]) { return false }
+    finish(t)
+    true
+}
+
+pub fn toggle(t: *term.Terminal) {
+    if t.ended || t.eof || !commit(t) { return }
+    t.keyboard.enabled = !t.keyboard.enabled
+    t.dirty = true
+}
+
+// Stage the next syllable separately. A split final consonant commits
+// just the leading syllable and leaves the trailing syllable editable.
+fn compose(t: *term.Terminal, key: u8) -> bool {
+    if !t.keyboard.enabled { return false }
+    let before = t.keyboard
+    let edit = dubeol.press(&t.keyboard, key)
+    if !edit.handled { return false }
+    let n = edit.text.len
+    let keep = t.active && edit.remove == 0
+    let room = if t.raw { term.CAPACITY - term.pending(t) } else { t.draft.len - t.used }
+    if n + (if keep { 3 } else { 0 }) > room {
+        t.keyboard = before
+        t.notice = term.label(t, "Input full", "입력 공간이 부족합니다")
+        return true
+    }
+    var first = t.syllable
+    if n == 6 { copy_into(first[..], edit.text[..3]); }
+    if (keep || n == 6) && !insert(t, first[..]) { t.keyboard = before; return true }
+    if n >= 3 { copy_into(t.syllable[..], edit.text[n - 3..]); }
+    t.active = n >= 3
+    true
+}
+
+pub fn scroll(t: *term.Terminal, lines: i64) {
+    let p = &t.grid.page
+    let offset = grid.clamp(p.offset + lines, 0, p.history)
+    if offset != p.offset {
+        grid.show_frame(&t.grid)
+        p.offset = offset
+        t.dirty = true
+    }
+}
+
+pub fn copy(t: *term.Terminal) {
+    let ok = select.copy_selection(t.selected, &t.grid, t.clipboard)
+    t.notice = if ok { term.label(t, "Copied", "복사했습니다") } else { term.label(t, "Select text first", "텍스트를 선택하세요") }
+    t.dirty = true
+}
+
+pub fn paste(t: *term.Terminal) {
+    if t.ended || t.eof || !commit(t) { return }
+    let b = t.clipboard
+    t.dirty = true
+    if b.len == 0 { t.notice = term.label(t, "Clipboard empty", "클립보드가 비었습니다"); return }
+    t.notice = ""
+    let out = t.key
+    out.len = 0
+    keys.paste(out, b.data, b.len, t.raw && t.grid.bracketed)
+    if !t.raw {
+        for ch in view(out) {
+            if ch == 13 || ch == 10 {
+                t.notice = term.label(t, "Paste one line at a time", "한 줄씩 붙여넣으세요")
+                return
+            }
+        }
+    }
+    insert(t, view(out))
+    scroll(t, -t.grid.page.history)
+}
+
+// Cooked input stays local until Return. The kernel converts the one CR
+// to a newline. Echo is displayed once and never read back from a device.
+fn submit(t: *term.Terminal, eof: bool) {
+    let q = t.key
+    q.len = 0
+    mem.append(q, t.draft.data, t.used)
+    if !eof { mem.push(q, 13) }
+    if !term.send(t, view(q)) { return }
+    term.output(t, line(t))
+    if !eof { term.output(t, "\n") }
+    t.eof = eof
+    t.point = 0
+    t.used = 0
+}
+
+fn cooked(t: *term.Terminal, e: g.Event, ctrl: bool, key: u8) {
+    if ctrl {
+        if key == 'd' { submit(t, true) }
+        else if key == 'c' { term.stop(t) }
+        else if key == 'u' { replace(t, 0, t.point, ""); }
+        else if key == 'a' { t.point = 0 }
+        else if key == 'e' { t.point = t.used }
+        return
+    }
+    let code = e.key
+    let pos = t.point
+    if code == g.HOME { t.point = 0 }
+    else if code == g.END { t.point = t.used }
+    else if code == g.LEFT || code == g.BACKSPACE {
+        let left = tui.previous(t.draft.data, pos)
+        if code == g.LEFT { t.point = left } else { replace(t, left, pos, ""); }
+    } else if code == g.RIGHT || code == g.DELETE {
+        if pos >= t.used { return }
+        let right = pos + tui.glyph(t.draft.data + pos, t.used - pos).bytes
+        if code == g.RIGHT { t.point = right } else { replace(t, pos, right, ""); }
+    } else if code == g.ENTER { submit(t, false) }
+    else if code == g.TAB { insert(t, "\t"); }
+    else if e.text >= 32 && e.text != 127 {
+        var bytes = zeroed([4]u8)
+        let n = utf8.encode(e.text, &bytes)
+        if n > 0 && n <= bytes.len { insert(t, bytes[..n]); }
+    }
+}
+
+// Host tests use desktop symbolic key values. Map the native event at
+// this one boundary before calling the shared VT encoder.
+fn code(k: i64) -> i64 {
+    if k == g.LEFT { return codes.LEFT }
+    if k == g.RIGHT { return codes.RIGHT }
+    if k == g.UP { return codes.UP }
+    if k == g.DOWN { return codes.DOWN }
+    if k == g.HOME { return codes.HOME }
+    if k == g.END { return codes.END }
+    if k == g.PAGE_UP { return codes.PAGE_UP }
+    if k == g.PAGE_DOWN { return codes.PAGE_DOWN }
+    if k == g.DELETE { return codes.DELETE }
+    k
+}
+
+pub fn close(t: *term.Terminal) {
+    if t.ended { t.quit = true; return }
+    t.confirm = true
+    t.dirty = true
+}
+
+pub fn key(t: *term.Terminal, e: g.Event) {
+    let k = e.key
+    let ctrl = (e.mods & g.CTRL) != 0
+    let shift = (e.mods & g.SHIFT) != 0
+    let letter = if k >= 0 && k < 128 { ascii_lower(k as u8) } else { 0 as u8 }
+    t.notice = ""
+    if t.confirm {
+        if k == g.ESCAPE { t.confirm = false }
+        if k == g.ENTER { t.hold = false; term.stop(t) }
+        t.dirty = true
+        return
+    }
+    if ctrl && shift {
+        if letter == 'q' { close(t); return }
+        if letter == 'k' { toggle(t); return }
+        if letter == 'c' { copy(t); return }
+        if letter == 'v' { paste(t); return }
+    }
+    let page = t.grid.rows
+    if shift || t.ended {
+        if k == g.PAGE_UP { scroll(t, page); return }
+        if k == g.PAGE_DOWN { scroll(t, -page); return }
+        if k == g.HOME { scroll(t, t.grid.page.history); return }
+        if k == g.END { scroll(t, -t.grid.page.history); return }
+    }
+    if t.ended {
+        if k == g.ENTER || k == g.ESCAPE { t.quit = true }
+        return
+    }
+    if t.eof || t.finished || t.ending { return }
+    scroll(t, -t.grid.page.history)
+    if t.selected.active { t.selected.active = false; t.dirty = true }
+    if t.active || !t.raw { t.dirty = true }
+    if k == g.ESCAPE && t.active { finish(t); return }
+    if !ctrl && t.keyboard.enabled {
+        t.dirty = true
+        if k == g.BACKSPACE && compose(t, 8) { return }
+        if e.text >= 32 && e.text < 127 && compose(t, e.text as u8) { return }
+    }
+    if !commit(t) { return }
+    if !t.raw { cooked(t, e, ctrl, letter); return }
+    let out = t.key
+    out.len = 0
+    let mods = (if ctrl { codes.CTRL } else { 0 }) | (if shift { codes.SHIFT } else { 0 })
+    let value = if !ctrl && e.text >= 32 { e.text } else { code(k) }
+    keys.stroke_mode(out, value, mods, t.grid.app_keys, t.grid.modify_keys)
+    term.send(t, view(out));
+}
