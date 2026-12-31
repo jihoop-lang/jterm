@@ -5,3 +5,5 @@ pub import "offscreen.jhp" as render
 pub import "emoji.jhp" as emoji
 pub import "wayland.jhp" as wayland
 pub import "kwin.jhp" as kwin
+// The checked input filter requires Jihoop 0.30.0 or later.
+pub import "checked.jhp" as checked

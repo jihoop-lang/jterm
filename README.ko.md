@@ -178,6 +178,40 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 
 ![grep 출력에서 Prompt를 찾는 화면](examples/find.png)
 
+## 검사된 Jihoop 코드로 입력 확인하기
+
+Jihoop 0.30.0 이상에서 [input.jihoop](input.jihoop)의 두 필터는
+`Alloc`과 `State` 효과만 사용하고 `Option(String)`을 반환합니다.
+
+* `commitText(text)`는 입력기가 확정한 텍스트를 유지하고 제어 문자를 제거합니다.
+* `pasteText(text)`는 완성된 붙여넣기 텍스트를 256KiB까지 받습니다.
+  탭과 단독 CR은 그대로 두고 LF와 CRLF를 각각 CR 하나로 바꿉니다.
+
+두 필터 모두 잘못된 UTF-8은 한 바이트씩 건너뛰며 원래 입력의 U+FFFD는
+보존합니다. 한 번에 읽은 바이트가 문자 중간에서 끊길 수 있으므로 입력을
+모두 합쳐서 전달하세요. [예제](examples/input.jihoop)는 디스플레이나
+PTY, 셸을 열지 않고 붙여넣기 시작·종료 표시를 붙이기 전의 바이트를
+표준 출력에 씁니다.
+
+```sh
+jihoop build checked_input --offline -O3
+printf '한글\r\nabc\t' > out/input.txt
+out/checked-input commit out/input.txt > out/commit.bin
+out/checked-input paste out/input.txt > out/paste.bin
+jihoop test --offline -O3 checked
+```
+
+입력기 확정 파일에는 `한글abc`가 들어갑니다. 붙여넣기 파일에는
+`abc` 앞에 CR이, 뒤에 탭이 추가됩니다. 선택 테스트는 두 모드의 결과를
+[터미널 입력 코드](src/keys.jhp)와 비교합니다. 모드별로 허용하는 제어
+문자와 잘못된 바이트 제거에 대한 세 명제의 증명도 따로 검사할 수 있습니다.
+
+```sh
+jihoop check --offline --cubical-proof out/input.jcube input.jihoop
+jihoop check --offline --cubical-goals out/input.jgoals input.jihoop
+jproof out/input.jcube out/input.jgoals
+```
+
 ## 터미널 동작
 
 `TERM=xterm-256color`와 `COLORTERM=truecolor`를 설정합니다. 일반적인 VT

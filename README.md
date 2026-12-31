@@ -180,6 +180,41 @@ search. Closing Find discards late replies.
 
 ![Finding Prompt in the output of grep](examples/find.png)
 
+## Inspect input in checked Jihoop
+
+With Jihoop 0.30.0 or later, [input.jihoop](input.jihoop) offers text
+filters that use only `Alloc` and `State`. Both return `Option(String)`.
+
+* `commitText(text)` keeps printable IME output and drops controls.
+* `pasteText(text)` accepts complete pastes of up to 256 KiB. It retains
+  Tab, turns LF and CRLF into one Return each, and keeps a lone Return.
+
+Both filters drop malformed UTF-8 one byte at a time and preserve an
+actual U+FFFD. Provide the complete input, since a read can end partway
+through a multibyte sequence. The [example](examples/input.jihoop)
+writes the payload before bracket framing to standard output without
+opening a display, PTY or shell.
+
+```sh
+jihoop build checked_input --offline -O3
+printf '한글\r\nabc\t' > out/input.txt
+out/checked-input commit out/input.txt > out/commit.bin
+out/checked-input paste out/input.txt > out/paste.bin
+jihoop test --offline -O3 checked
+```
+
+The commit file contains `한글abc`. The paste file also has a Return
+before `abc` and a Tab after it. The optional tests compare both modes
+with [the terminal's input code](src/keys.jhp). Check three properties
+of the scalar filter independently, covering permitted controls in each
+mode and rejection of malformed bytes.
+
+```sh
+jihoop check --offline --cubical-proof out/input.jcube input.jihoop
+jihoop check --offline --cubical-goals out/input.jgoals input.jihoop
+jproof out/input.jcube out/input.jgoals
+```
+
 ## Terminal behavior
 
 jterm sets `TERM=xterm-256color` and `COLORTERM=truecolor`. It handles

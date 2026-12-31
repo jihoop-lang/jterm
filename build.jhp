@@ -1,8 +1,13 @@
-import std.build { Context, jihoop }
+import std.build { Context, jihoop, program }
 import "development.jhp" as development
 
 // Build the terminal and link fonts from the selected gui revision.
 pub fn build(ctx: *Context) { development.build(ctx, "out") }
+
+// Inspect the bytes of a complete paste or IME commit without opening a PTY.
+pub fn checked_input(ctx: *Context) {
+    program(ctx, "examples/input.jihoop", "out/checked-input");
+}
 
 // Build the private Wayland server used for display tests.
 pub fn compositor(ctx: *Context) { jihoop(ctx, ["-C", "../jway", "build", "--offline", ctx.opt]) }
