@@ -20,6 +20,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jihoop-lang/jihoop@b5e5bac84313563bdfdfa25365b7bb307211d58c # Jihoop 0.30.0 checked modules
+      - uses: jihoop-lang/jihoop@9b08cdcd74abe0e99cdd5ce4e2e584d19945d576 # Jihoop 0.30.0
       - run: jihoop fetch --locked
       - run: jihoop ci --offline

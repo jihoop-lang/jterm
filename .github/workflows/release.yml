@@ -19,6 +19,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jihoop-lang/jihoop@b5e5bac84313563bdfdfa25365b7bb307211d58c # Jihoop 0.30.0 checked modules
+      - uses: jihoop-lang/jihoop@9b08cdcd74abe0e99cdd5ce4e2e584d19945d576 # Jihoop 0.30.0
         with:
           release: 'true'
