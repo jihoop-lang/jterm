@@ -1,0 +1,181 @@
+import gui.jihoox as g
+import "../src/jihoox/main.jhp" as app
+import "../src/jihoox/console.jhp" as term
+import "../src/jihoox/input.jhp" as input
+import "../src/jihoox/layout.jhp" as layout
+import "../src/jihoox/view.jhp" as view
+import "../src/grid.jhp" as grid
+import std.arena as mem
+import std.string { append, view as bytes }
+import std.task { Context, capture }
+import std.testing { expect, expect_equal }
+import std.text { repeat, trim }
+
+fn session(a: *mem.Arena) -> *term.Terminal {
+    let t = mem.alloc_one(term.Terminal, a)
+    term.init(t, a, 24, 4)
+    t
+}
+
+fn key(t: *term.Terminal, code: i64, mods: i64) {
+    var event = zeroed(g.Event)
+    event.kind = g.KEY
+    event.key = code
+    event.mods = mods
+    if (mods & g.CTRL) == 0 && code >= 32 && code < 0x110000 { event.text = code }
+    input.key(t, event)
+}
+
+fn type_keys(t: *term.Terminal, text: str) {
+    for c in text { key(t, c as i64, 0) }
+}
+
+fn take(t: *term.Terminal, expected: str) {
+    expect_equal(str(term.queued(t)), expected)
+    if expected.len > 0 { expect(term.written(t, expected.len)) }
+    expect_equal(term.pending(t), 0)
+}
+
+// Leave the program and all its arguments untouched after the separator.
+pub fn test_command() {
+    let base = app.options(["--ko"])
+    expect(base.ko && base.valid && !base.hold && base.first == 1)
+    let exec = app.options(["--ko", "--no-hold", "--", "/bin/jsh", "--en", "-c", "echo 한글"])
+    expect(exec.ko && exec.valid && !exec.hold && exec.first == 3)
+    let literal = app.options(["-e", "--ko", "a b", ""])
+    expect(!literal.ko && literal.valid && literal.hold && literal.first == 1)
+    expect(!app.options(["--"]).valid && !app.options(["-e", ""]).valid)
+    expect(app.options(["--hold"]).hold && app.options(["/bin/jihoop"]).hold)
+}
+
+// A short write followed by a full queue retains the exact unsent suffix.
+pub fn test_queue(ctx: *Context) {
+    let t = session(ctx.mem)
+    defer term.release(t)
+    let chunk = repeat(ctx.mem, "a", term.CAPACITY - 4)
+    expect(term.send(t, chunk) && term.send(t, "bcde"))
+    expect(!term.send(t, "!") && term.pending(t) == term.CAPACITY)
+    expect(!term.written(t, -11) && !term.written(t, 0) && !term.written(t, term.CAPACITY + 1))
+    expect(term.written(t, chunk.len - 2))
+    expect(term.send(t, "한글") && term.send(t, "\r"))
+    take(t, "aabcde한글\r")
+    t.eof = true
+    expect(!term.send(t, "later"))
+}
+
+// Keep partial scalar and escape sequences through a read boundary.
+pub fn test_stream(ctx: *Context) {
+    let t = session(ctx.mem)
+    defer term.release(t)
+    term.output(t, "first\r")
+    term.output(t, "\n\x1b[38;2;19;")
+    term.output(t, "66;115m\xed")
+    term.output(t, "\x95\x9c\nA\x1b[6")
+    term.output(t, "n")
+    let c = grid.at(&t.grid, 0, 1)
+    expect(c.width == 2 && c.fg == 0x134273 && c.bytes == 3 && str(c.text[..3]) == "한")
+    expect(grid.at(&t.grid, 0, 2).text[0] == 'A')
+    take(t, "\x1b[3;2R")
+    term.output(t, "\n3\n4\n5")
+    expect_equal(t.grid.page.history, 2)
+    key(t, g.PAGE_UP, g.SHIFT)
+    expect_equal(t.grid.page.offset, 2)
+    key(t, g.END, g.SHIFT)
+    expect_equal(t.grid.page.offset, 0)
+    expect(!term.resize(t, 1, 3) && !term.resize(t, 2, grid.HEIGHT + 1))
+    expect(term.resize(t, 7, 4))
+    expect(t.grid.cols == 7 && t.grid.rows == 4)
+}
+
+// Native modifiers, application cursor mode and raw control bytes use VT.
+pub fn test_raw(ctx: *Context) {
+    let t = session(ctx.mem)
+    defer term.release(t)
+    term.output(t, "\x1b[?1h")
+    key(t, g.UP, 0)
+    key(t, g.LEFT, g.SHIFT)
+    key(t, 'c' as i64, g.CTRL)
+    key(t, 'd' as i64, g.CTRL)
+    key(t, g.BACKSPACE, 0)
+    key(t, 0xd55c, 0)
+    key(t, g.ENTER, 0)
+    take(t, "\x1bOA\x1b[1;2D\x03\x04\x7f한\r")
+    expect(!t.ending && !t.eof && t.grid.page.x == 0)
+}
+
+// Korean preedit remains local until a distinct syllable or a commit.
+pub fn test_hangul(ctx: *Context) {
+    let t = session(ctx.mem)
+    defer term.release(t)
+    key(t, 'k' as i64, g.CTRL | g.SHIFT)
+    type_keys(t, "dlfr")
+    expect_equal(input.preedit(t), "읽")
+    key(t, g.BACKSPACE, 0)
+    expect_equal(input.preedit(t), "일")
+    take(t, "")
+    type_keys(t, "rj")
+    expect_equal(input.preedit(t), "거")
+    take(t, "일")
+    key(t, g.ENTER, 0)
+    take(t, "거\r")
+    type_keys(t, "gks")
+    key(t, g.ESCAPE, 0)
+    expect(!t.active)
+    take(t, "")
+}
+
+// Edit one grapheme at a time. EOF follows all previously accepted input.
+pub fn test_cooked(ctx: *Context) {
+    let t = session(ctx.mem)
+    defer term.release(t)
+    t.raw = false
+    type_keys(t, "ab")
+    key(t, g.LEFT, 0)
+    key(t, 0xd55c, 0)
+    key(t, 0x1f680, 0)
+    expect_equal(input.line(t), "a한🚀b")
+    key(t, g.BACKSPACE, 0)
+    key(t, g.DELETE, 0)
+    expect_equal(input.line(t), "a한")
+    expect_equal(t.point, 4)
+    take(t, "")
+    key(t, g.ENTER, 0)
+    expect_equal(input.line(t), "")
+    expect(grid.at(&t.grid, 1, 0).width == 2 && t.grid.page.y == 1 && t.grid.page.x == 0)
+    type_keys(t, "end")
+    key(t, 'd' as i64, g.CTRL)
+    type_keys(t, "late")
+    expect(t.eof && !t.finished)
+    take(t, "a한\rend")
+}
+
+// Repeated copy replaces the local clipboard. A failed copy preserves it.
+pub fn test_clipboard(ctx: *Context) {
+    let t = session(ctx.mem)
+    defer term.release(t)
+    term.output(t, "한글\nnext\x1b[?2004h")
+    t.selected.active = true
+    t.selected.end_x = 3
+    input.copy(t)
+    input.copy(t)
+    expect_equal(str(bytes(t.clipboard)), "한글")
+    t.selected.active = false
+    input.copy(t)
+    expect_equal(t.notice, "Select text first")
+    input.paste(t)
+    take(t, "\x1b[200~한글\x1b[201~")
+    append(t.clipboard, "\r\nnext\x1b[201~")
+    input.paste(t)
+    take(t, "\x1b[200~한글\rnext[201~\x1b[201~")
+    t.raw = false
+    input.paste(t)
+    expect_equal(input.line(t), "")
+    expect_equal(t.notice, "Paste one line at a time")
+    t.clipboard.len = 0
+    append(t.clipboard, repeat(ctx.mem, "x", t.draft.len))
+    input.paste(t)
+    key(t, 0xd55c, 0)
+    expect(t.used == t.draft.len && t.point == t.used)
+    key(t, g.ENTER, 0)
+    expect_equal(term.pending(t), t.draft.len + 1)
+}

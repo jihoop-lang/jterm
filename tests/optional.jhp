@@ -7,3 +7,5 @@ pub import "wayland.jhp" as wayland
 pub import "kwin.jhp" as kwin
 // The checked input filter requires Jihoop 0.30.0 or later.
 pub import "checked.jhp" as checked
+// Supply the native SDK through JIHOOP_LIB for this group.
+pub import "jihoox.jhp" as jihoox

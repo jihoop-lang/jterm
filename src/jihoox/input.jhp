@@ -93,8 +93,17 @@ pub fn scroll(t: *term.Terminal, lines: i64) {
 }
 
 pub fn copy(t: *term.Terminal) {
-    let ok = select.copy_selection(t.selected, &t.grid, t.clipboard)
-    t.notice = if ok { term.label(t, "Copied", "복사했습니다") } else { term.label(t, "Select text first", "텍스트를 선택하세요") }
+    let text = t.key
+    text.len = 0
+    if !select.copy_selection(t.selected, &t.grid, text) {
+        t.notice = term.label(t, "Selection too large", "선택 영역이 너무 큽니다")
+    } else if text.len == 0 {
+        t.notice = term.label(t, "Select text first", "텍스트를 선택하세요")
+    } else {
+        t.key = t.clipboard
+        t.clipboard = text
+        t.notice = term.label(t, "Copied", "복사했습니다")
+    }
     t.dirty = true
 }
 
@@ -189,7 +198,7 @@ pub fn key(t: *term.Terminal, e: g.Event) {
     let ctrl = (e.mods & g.CTRL) != 0
     let shift = (e.mods & g.SHIFT) != 0
     let letter = if k >= 0 && k < 128 { ascii_lower(k as u8) } else { 0 as u8 }
-    t.notice = ""
+    if t.notice != "" { t.notice = ""; t.dirty = true }
     if t.confirm {
         if k == g.ESCAPE { t.confirm = false }
         if k == g.ENTER { t.hold = false; term.stop(t) }

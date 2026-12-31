@@ -4,7 +4,6 @@ import gui.jihoox as g
 import jihoox.session as io
 import "console.jhp" as term
 import "layout.jhp" as layout
-import "input.jhp" as input
 import "view.jhp" as view
 import std.arena as mem
 import std.time { millis }

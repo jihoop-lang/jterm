@@ -25,7 +25,7 @@ pub struct Terminal {
     clipboard: *mem.Buffer, key: *mem.Buffer
     pointer_down: bool, dragging: bool
     private queue: *mem.Buffer, sent: i64
-    private read_buffer: [4096]u8, display: *mem.Buffer
+    private read_buffer: [io.LIMIT]u8, display: *mem.Buffer, previous_cr: bool
 }
 
 pub fn label(t: *Terminal, en: str, ko: str) -> str { if t.ko { ko } else { en } }
@@ -37,6 +37,7 @@ pub fn init(t: *Terminal, a: *mem.Arena, columns: i64, rows: i64) {
     t.display = mem.buffer(a)
     t.draft = mem.alloc_slice(u8, a, 4096)
     t.focus = true
+    t.raw = true
     t.dirty = true
     grid.init(&t.grid, a, columns, rows)
 }
@@ -44,10 +45,11 @@ pub fn init(t: *Terminal, a: *mem.Arena, columns: i64, rows: i64) {
 pub fn resize(t: *Terminal, columns: i64, rows: i64) -> bool {
     if columns == t.grid.cols && rows == t.grid.rows { return true }
     if columns < 2 || columns > grid.WIDTH || rows < 1 || rows > grid.HEIGHT { return false }
-    if t.child.pid > 0 && !t.ending && io.resize(t.child.pid, columns, rows) < 0 {
-        // The stream can move to EOF between receiving a resize and
-        // sending it to the child. The output pump will reap that child.
-        return false
+    if t.child.pid > 0 && !t.ending {
+        // A child that just exited returns EPIPE, but its final output
+        // still belongs on the resized grid before the pump reaps it.
+        let result = io.resize(t.child.pid, columns, rows)
+        if result < 0 && result != -32 { return false }
     }
     grid.resize(&t.grid, columns, rows)
     t.selected = zeroed(select.Selection)
@@ -58,11 +60,27 @@ pub fn resize(t: *Terminal, columns: i64, rows: i64) -> bool {
 
 pub fn pending(t: *Terminal) -> i64 { t.queue.len - t.sent }
 
+// The caller borrows this range until the next send or acknowledgement.
+pub fn queued(t: *Terminal) -> []u8 {
+    let data = view(t.queue)
+    let start = t.sent
+    if start < 0 || start >= data.len { return "" }
+    data[start..]
+}
+
+pub fn written(t: *Terminal, count: i64) -> bool {
+    if count <= 0 || count > pending(t) { return false }
+    t.sent += count
+    if t.sent == t.queue.len { t.queue.len = 0; t.sent = 0 }
+    true
+}
+
 pub fn send(t: *Terminal, bytes: []u8) -> bool {
     if t.ended || t.ending || t.eof { return false }
     let count = pending(t)
     if count < 0 || bytes.len > CAPACITY - count {
         t.notice = label(t, "Input queue full", "입력 대기열이 가득 찼습니다")
+        t.dirty = true
         return false
     }
     let q = t.queue
@@ -82,12 +100,13 @@ pub fn send(t: *Terminal, bytes: []u8) -> bool {
 pub fn output(t: *Terminal, bytes: []u8) {
     let out = t.display
     out.len = 0
-    var cr = false
+    var cr = t.previous_cr
     for ch in bytes {
         if ch == 10 && !cr { mem.push(out, 13) }
         mem.push(out, ch)
         cr = ch == 13
     }
+    t.previous_cr = cr
     let g = &t.grid
     let old = g.page.scrolls
     let alternate = g.alternate
@@ -132,19 +151,16 @@ fn complete(t: *Terminal) -> bool {
 fn flush(t: *Terminal) {
     if t.ending || t.finished { return }
     for i in 0..8 {
-        let data = view(t.queue)
-        let from = t.sent
-        if from < 0 || from >= data.len { break }
-        let n = io.write(t.child.pid, data[from..])
+        let data = queued(t)
+        if data.len == 0 { break }
+        let n = io.write(t.child.pid, data)
         if n == io.AGAIN { return }
-        if n <= 0 || n > data.len - from {
+        if !written(t, n) {
             t.finished = true
             t.notice = label(t, "Input closed", "입력이 닫혔습니다")
             t.dirty = true
             return
         }
-        t.sent += n
-        if t.sent == data.len { t.queue.len = 0; t.sent = 0 }
     }
     if pending(t) == 0 && t.eof {
         io.finish(t.child.pid)
@@ -164,10 +180,10 @@ pub fn pump(t: *Terminal) -> bool {
         if i == 7 { t.backlog = true }
     }
     let mode = io.mode(t.child.pid)
-    if mode >= 0 && t.raw != (mode == 1) {
-        t.raw = mode == 1
-        t.dirty = true
-    }
+    // The REPL restores cooked mode while evaluating each command. Only
+    // an actual blocking read should take over echo and line editing.
+    if mode == 1 && !t.raw { t.raw = true; t.dirty = true }
+    if mode == 0 && t.raw && io.waiting(t.child.pid) == 1 { t.raw = false; t.dirty = true }
     flush(t)
     if t.grid.sync_until != 0 && millis() >= t.grid.sync_until { grid.show_frame(&t.grid); t.dirty = true }
     true
