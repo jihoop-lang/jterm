@@ -316,6 +316,19 @@ Kitty 프로토콜로 PNG를 자를 때는 송신자가 지정한 원본 픽셀 
 지웁니다. GIF는 화면에 보일 때만 재생합니다. PTY는 그리드의 픽셀 크기를
 알려 주며 CSI `14t`와 `16t`에 응답합니다.
 
+압축된 Kitty RGB·RGBA 이미지를 받으면 [디코더](src/pictures.jhp)가
+선언된 바이트 수만큼 최종 픽셀 버퍼에 바로 압축을 풉니다.
+[검사된 변환 함수](pixels.jihoop)는 그 버퍼의 끝에서부터 RGB 세 바이트씩을
+RGBA로 확장합니다. 임시 이미지에 필요했던 픽셀당 3~4바이트를 아낍니다.
+색상 채널을 보존하고 알파를 불투명하게 설정하는지 두 증명으로 확인할 수 있습니다.
+
+```sh
+jihoop test --offline pixels images/kitty images/rejected
+jihoop check --offline --cubical-proof out/pixels.jcube pixels.jihoop
+jihoop check --offline --cubical-goals out/pixels.jgoals pixels.jihoop
+jproof out/pixels.jcube out/pixels.jgoals
+```
+
 ## 다른 창에 터미널 넣기
 
 gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오세요.

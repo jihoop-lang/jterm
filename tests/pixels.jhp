@@ -1,0 +1,90 @@
+import "../pixels.jihoop" { expandRgb }
+import "../src/pictures.jhp" as pictures
+import "../src/transfer.jhp" as wire
+import compress
+import std.arena as mem
+import std.testing { expect }
+
+// Cover both ends of an unaligned slice. The input length must describe
+// exactly three bytes per complete output pixel before any write.
+pub fn test_bounds() {
+    var d = [for i in 0..10 => (10 + i) as u8]
+    let pixels = d[1..9]
+    for n in [0u64, 5u64, 7u64, 0x8000000000000000u64, 0xffffffffffffffffu64] {
+        expect(!expandRgb(pixels, n))
+    }
+    expect(!expandRgb(d[1..8], 6))
+    expect(!expandRgb(d[1..10], 6))
+    expect(expandRgb(d[9..9], 0))
+    expect(!expandRgb(d[9..9], 3))
+    for i, byte in d { expect(byte == (10 + i) as u8) }
+    expect(expandRgb(pixels, 6))
+    let expected = [10u8, 11u8, 12u8, 13u8, 255u8, 14u8, 15u8, 16u8, 255u8, 19u8]
+    expect(d == expected)
+}
+
+fn channel(i: i64) -> u8 { (i * 73 + 13) as u8 }
+
+fn transfer(width: i64, height: i64, channels: i64, compressed: bool, size: i64, accepted: bool) {
+    var t = zeroed(wire.Transfer)
+    t.options.kitty = true
+    t.options.medium = 'd'
+    t.options.id = 7
+    t.options.source_width = width
+    t.options.source_height = height
+    t.options.format = channels * 8
+    t.options.compressed = compressed
+    let a = mem.arena()
+    let src = mem.alloc(a, size)
+    for i in 0..size { src[i] = channel(i) }
+    t.data = mem.buffer(a)
+    if compressed {
+        mem.reserve(t.data, compress.zlib_bound(size))
+        t.data.len = compress.zlib_encode(src, size, t.data.data, t.data.cap)
+        expect(t.data.len > 0)
+    } else {
+        mem.append(t.data, src, size)
+    }
+    var pic = zeroed(pictures.Picture)
+    expect(pictures.decode(&t, &pic) == accepted)
+    // The picture must own the result after the transfer goes away.
+    wire.reset(&t)
+    if !accepted {
+        expect(pic.storage == null && pic.raw == null && pic.cost == 0 && pic.id == 0)
+        return
+    }
+    expect(pic.id == 7 && pic.width == width && pic.height == height)
+    expect(pic.cost == width * height * 4 && pic.storage != null && pic.raw != null)
+    for i in 0..width * height {
+        for j in 0..channels { expect(pic.raw[i * 4 + j] == channel(i * channels + j)) }
+        if channels == 3 { expect(pic.raw[i * 4 + 3] == 255) }
+    }
+    pictures.discard(&pic)
+    expect(pic.storage == null && pic.raw == null)
+}
+
+// Compare every byte of raw and compressed Kitty images, including
+// existing RGBA transparency and the overlap between adjacent RGB triples.
+pub fn test_channels() {
+    for compressed in [false, true] {
+        for channels in [3, 4] {
+            for n in [1, 2, 3, 7, 17, 257] {
+                transfer(n, 3, channels, compressed, n * 3 * channels, true)
+            }
+        }
+    }
+}
+
+// Check the declared RGB length before expansion. A compressed extra byte
+// would fit in the destination allocation but exceeds the input limit.
+pub fn test_partial() {
+    for compressed in [false, true] {
+        for channels in [3, 4] {
+            transfer(2, 1, channels, compressed, 2 * channels - 1, false)
+            transfer(2, 1, channels, compressed, 2 * channels + 1, false)
+            transfer(0, 1, channels, compressed, 1, false)
+            transfer(8193, 1, channels, compressed, 1, false)
+            transfer(8192, 8192, channels, compressed, 1, false)
+        }
+    }
+}

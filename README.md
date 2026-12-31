@@ -324,6 +324,19 @@ up to 32 images and 64 placements within a 64 MiB budget for pixel data
 and playback buffers. Oldest entries leave first. GIFs advance only
 while visible. The PTY reports grid pixels and answers CSI `14t` and `16t`.
 
+For compressed Kitty RGB and RGBA images the [decoder](src/pictures.jhp)
+inflates the declared number of bytes directly into the final pixel buffer.
+[The checked conversion](pixels.jihoop) expands RGB triples backwards in
+that buffer. This saves a temporary decoded image of three or four bytes
+per pixel. Two proofs cover the packed RGB channels and opaque alpha.
+
+```sh
+jihoop test --offline pixels images/kitty images/rejected
+jihoop check --offline --cubical-proof out/pixels.jcube pixels.jihoop
+jihoop check --offline --cubical-goals out/pixels.jgoals pixels.jihoop
+jproof out/pixels.jcube out/pixels.jgoals
+```
+
 ## Embed a terminal
 
 In your gui application, run `jihoop add jterm` and use `import jterm`.
