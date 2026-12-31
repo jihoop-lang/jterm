@@ -179,3 +179,168 @@ pub fn test_clipboard(ctx: *Context) {
     key(t, g.ENTER, 0)
     expect_equal(term.pending(t), t.draft.len + 1)
 }
+
+struct Preview {
+    t: *term.Terminal, renderer: view.View, assets: str
+    surface: g.Surface, received: g.Surface, frame: layout.Layout
+}
+
+fn configure(p: *Preview, a: *mem.Arena, width: i64, height: i64) {
+    expect(g.init(&p.surface, mem.alloc_slice(u32, a, width * height), width, height, width))
+    expect(g.init(&p.received, mem.alloc_slice(u32, a, width * height), width, height, width))
+    p.frame = layout.measure(&p.surface, &p.renderer.fonts)
+    expect(term.resize(p.t, p.frame.cols, p.frame.rows))
+    p.t.grid.cw = p.frame.cell
+    p.t.grid.ch = p.frame.step
+}
+
+fn preview(ctx: *Context) -> *Preview {
+    let p = mem.alloc_one(Preview, ctx.mem)
+    p.t = session(ctx.mem)
+    p.t.title = "Jihoop REPL"
+    let gui = trim(capture(ctx, [ctx.compiler, "path", "gui"]))
+    p.assets = format(ctx.mem, f"{gui}/assets")
+    expect(view.load(&p.renderer, p.assets))
+    configure(p, ctx.mem, 640, 320)
+    p
+}
+
+fn finish(p: *Preview) {
+    term.release(p.t)
+    view.release(&p.renderer)
+}
+
+// Apply only declared dirty rectangles to an independent screen. Both
+// the local frame and the received frame must match a complete repaint.
+fn verify(p: *Preview) -> i64 {
+    let s = &p.surface
+    expect(view.render(&p.renderer, p.t, s, &p.frame))
+    var dirty = g.visible_damage(s)
+    var sent = 0
+    for r in g.rectangles(&dirty) {
+        expect(g.blit(&p.received, r.x, r.y, s.pixels, s.stride, r))
+        sent += r.width * r.height
+    }
+    var surface = zeroed(g.Surface)
+    expect(g.offscreen(&surface, s.width, s.height))
+    defer g.release(&surface)
+    var renderer = zeroed(view.View)
+    expect(view.load(&renderer, p.assets))
+    defer view.release(&renderer)
+    expect(view.render(&renderer, p.t, &surface, &p.frame))
+    let target = surface.pixels
+    let received = p.received.pixels
+    let local = s.pixels
+    for i in 0..target.len {
+        if i >= received.len || i >= local.len || target[i] != received[i] || local[i] != target[i] {
+            println("Different pixel", i)
+            expect(false)
+            return -1
+        }
+    }
+    sent
+}
+
+// A short edit should send at most the new character and the old cursor.
+pub fn test_damage(ctx: *Context) {
+    let p = preview(ctx)
+    defer finish(p)
+    let t = p.t
+    term.output(t, "jihoop> ")
+    expect_equal(verify(p), 640 * 320)
+    term.output(t, "a")
+    let area = verify(p)
+    expect(area > 0 && area <= 2 * p.frame.cell * p.frame.step)
+    expect_equal(verify(p), 0)
+    term.output(t, "\x1b[1;9H\x1b[1;4;9m한글\x1b[0m")
+    expect(verify(p) > 0)
+    input.toggle(t)
+    type_keys(t, "gks")
+    expect(verify(p) > 0)
+    key(t, g.ESCAPE, 0)
+    expect(verify(p) > 0)
+    t.raw = false
+    type_keys(t, "gksrmf")
+    expect(verify(p) > 0)
+    input.close(t)
+    expect(t.confirm && !t.quit && verify(p) == 640 * 320)
+    key(t, g.ESCAPE, 0)
+    expect(!t.confirm && !t.quit && verify(p) == 640 * 320)
+    t.ended = true
+    t.code = 42
+    expect(verify(p) > 0)
+    key(t, g.ENTER, 0)
+    expect(t.quit)
+}
+
+// Tiny tiled clients must survive clipping and reflow back to a large tile.
+pub fn test_resize(ctx: *Context) {
+    let p = preview(ctx)
+    defer finish(p)
+    p.t.ko = true
+    term.output(p.t, "A한글 B\nC")
+    for width in [48, 448, 48, 300, 640] {
+        let height = if width == 48 { 11 } else { 196 }
+        configure(p, ctx.mem, width, height)
+        expect(p.t.grid.cols == p.frame.cols && p.t.grid.rows == p.frame.rows)
+        expect_equal(verify(p), width * height)
+    }
+    expect(p.t.grid.page.x == 1 && p.t.grid.page.y >= 0)
+}
+
+// Select a complete wide glyph, copy and paste with the toolbar and
+// scroll through history without forwarding a wheel as a child key.
+pub fn test_pointer(ctx: *Context) {
+    let p = preview(ctx)
+    defer finish(p)
+    let t = p.t
+    let l = &p.frame
+    term.output(t, "한글")
+    verify(p)
+    var e = zeroed(g.Event)
+    e.kind = g.POINTER
+    e.x = l.body.x
+    e.y = l.body.y
+    e.buttons = g.BUTTON_LEFT
+    layout.event(t, l, e)
+    e.x += 3 * l.cell
+    layout.event(t, l, e)
+    e.buttons = 0
+    layout.event(t, l, e)
+    expect(t.selected.active && verify(p) > 0)
+    for r in [l.copy, l.paste] {
+        e.x = r.x + 1
+        e.y = r.y + 1
+        e.buttons = g.BUTTON_LEFT
+        layout.event(t, l, e)
+        e.buttons = 0
+        layout.event(t, l, e)
+    }
+    take(t, "한글")
+    term.output(t, repeat(ctx.mem, "\n!", l.rows + 4))
+    e.wheel = -1
+    layout.event(t, l, e)
+    expect_equal(t.grid.page.offset, 3)
+    expect(verify(p) > 0)
+    e.wheel = 1
+    layout.event(t, l, e)
+    expect_equal(t.grid.page.offset, 0)
+    take(t, "")
+}
+
+// Compose raw RGBA into the cell grid and remove all placement pixels.
+pub fn test_images(ctx: *Context) {
+    let p = preview(ctx)
+    defer finish(p)
+    let t = p.t
+    term.output(t, "\x1b[?25l\x1b_Ga=T,i=7,f=32,s=1,v=1,c=4,r=1,C=1,q=2;/wAA/w==\x1b\\")
+    expect_equal(t.grid.art.count, 1)
+    verify(p)
+    let screen = p.surface.pixels
+    var red = 0
+    for color in screen { if color == 0xffff0000u32 { red += 1 } }
+    expect(red > 0 && red <= p.frame.cell * 4 * p.frame.step)
+    term.output(t, "\x1b_Ga=d,d=I,i=7\x1b\\")
+    expect(t.grid.art.count == 0 && verify(p) > 0)
+    for color in screen { if color == 0xffff0000u32 { expect(false); return } }
+}
