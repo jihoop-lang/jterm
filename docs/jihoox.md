@@ -1,9 +1,11 @@
 # Jterm on Jihoox
 
-Boot the Jihoox desktop image. At the `jihoox>` prompt, enter
-`jihoox.gui()`. In JWC, press **Ctrl+G**, release the keys, then press
-**Enter** to open Jterm. To use the whole display directly from the
-Jihoox prompt, run `:run /bin/jterm`.
+Boot the Jihoox desktop image. Enter `jihoox.jterm()` at the `jihoox>`
+prompt to open the terminal directly. For Korean labels and help, enter
+`jihoox.jterm_ko()`. The prompt imports the SDK automatically.
+
+To open Jterm alongside other apps, start JWC with `jihoox.gui()`.
+Press **Ctrl+G**, release the keys, then press **Enter**.
 
 ## Try the Jihoop REPL
 
@@ -26,15 +28,16 @@ the resized terminal. Type `:quit` to close the session.
 
 ## Choose a program
 
-Run one command at a time from the Jihoox prompt.
+At `jihoox>`, run one call at a time. The first opens Jsh. Type `exit`
+to return to Jihoox. The second shows the compiler's help until you
+press Enter or Esc.
 
-```text
-:run /bin/jterm -- --ko
-:run /bin/jterm -- --no-hold -- /bin/jsh
-:run /bin/jterm -- -- /bin/jihoop --help
+```jihoop
+jihoox.launch("/bin/jterm", ["--no-hold", "--", "/bin/jsh"])
+jihoox.launch("/bin/jterm", ["--", "/bin/jihoop", "--help"])
 ```
 
-The first `--` belongs to the Jihoox launcher. Jterm accepts
+Each string in the array is a separate argument. Jterm accepts
 `[--ko|--en] [--hold|--no-hold] [-- PROGRAM [ARG ...]]`.
 Use `--` or `-e` before the program to pass every argument literally.
 The default is `/bin/jihoop repl`. With a program, Jterm keeps the output

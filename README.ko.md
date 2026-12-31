@@ -6,8 +6,8 @@ Jihoop으로 만든 Linux와 Jihoox용 터미널 에뮬레이터입니다. 두 �
 VT 해석기와 유니코드 격자를 쓰며 출력 이력을 보관하고 창 크기에 맞춰 줄을 재배치합니다.
 
 **[Jihoox에서 실행하기](https://jihoop-lang.github.io/jterm/ko/jihoox/)** ·
-JWC에서 **Ctrl+G**를 누른 뒤 **Enter**를 누르거나 Jihoox 데스크톱 이미지에서
-`:run /bin/jterm`을 입력하면 Jihoop 대화형 실행기가 열립니다.
+데스크톱 이미지의 `jihoox>` 프롬프트에 `jihoox.jterm_ko()`를 입력하세요.
+JWC에서는 **Ctrl+G**를 누른 뒤 **Enter**를 누르면 Jihoop 대화형 실행기가 열립니다.
 [JX64 앱 빌드 방법](docs/ko/jihoox.md#호스트에서-빌드와-테스트)도 확인하세요.
 
 Linux에서 단독으로 실행하면 창 하나에 가상 터미널(PTY) 하나를 연결해

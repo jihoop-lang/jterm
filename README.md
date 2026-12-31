@@ -6,8 +6,9 @@ A terminal emulator written in Jihoop for Linux and Jihoox. Both builds
 share the VT parser, Unicode grid, scrollback and reflow engine.
 
 **[Run on Jihoox](https://jihoop-lang.github.io/jterm/jihoox/)** ·
-Open the Jihoop REPL with **Ctrl+G**, then **Enter** in JWC, or run
-`:run /bin/jterm` from the Jihoox desktop image. [Build the JX64 app](docs/jihoox.md#build-and-test-on-the-host).
+At the `jihoox>` prompt of a desktop image, enter `jihoox.jterm()`.
+In JWC, press **Ctrl+G**, then **Enter** to open a Jihoop REPL.
+[Build the JX64 app](docs/jihoox.md#build-and-test-on-the-host).
 
 On Linux the standalone window runs one shell or program on its own
 pseudo-terminal (PTY). The `gui` library handles Wayland and Vulkan.

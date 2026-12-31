@@ -1,9 +1,11 @@
 # Jihoox에서 Jterm 사용하기
 
 Jihoox 데스크톱 이미지를 부팅하고 `jihoox>` 프롬프트에
-`jihoox.gui_ko()`를 입력하세요. JWC에서 **Ctrl+G**를 누른 뒤 손을 떼고
-**Enter**를 누르면 Jterm이 열립니다. Jihoox 프롬프트에서 바로 전체 화면으로
-실행하려면 `:run /bin/jterm -- --ko`를 입력하세요.
+`jihoox.jterm_ko()`를 입력하면 바로 한국어 터미널이 열립니다.
+영어로 실행하려면 `jihoox.jterm()`을 입력하세요. 프롬프트에서 SDK를 자동으로 불러옵니다.
+
+다른 앱과 함께 사용하려면 `jihoox.gui_ko()`로 JWC를 시작하세요.
+**Ctrl+G**를 누른 뒤 손을 떼고 **Enter**를 누르면 Jterm이 열립니다.
 
 ## Jihoop을 대화형으로 실행하기
 
@@ -26,15 +28,16 @@ twice(21)
 
 ## 실행할 프로그램 선택하기
 
-Jihoox 프롬프트에서 다음 명령을 하나씩 실행해 보세요.
+`jihoox>`에서 아래 호출을 한 줄씩 실행해 보세요. 첫 줄은 한국어 Jsh를 엽니다.
+`exit`로 Jihoox에 돌아온 뒤 두 번째 줄을 실행하세요. Enter나 Esc를 누를 때까지
+컴파일러의 도움말이 표시됩니다.
 
-```text
-:run /bin/jterm -- --en
-:run /bin/jterm -- --ko --no-hold -- /bin/jsh --ko
-:run /bin/jterm -- -- /bin/jihoop --help
+```jihoop
+jihoox.launch("/bin/jterm", ["--ko", "--no-hold", "--", "/bin/jsh", "--ko"])
+jihoox.launch("/bin/jterm", ["--", "/bin/jihoop", "--help"])
 ```
 
-첫 번째 `--`는 Jihoox가 Jterm에 전달할 인수의 시작을 표시합니다.
+배열에 든 문자열 하나가 인수 하나입니다.
 Jterm은 `[--ko|--en] [--hold|--no-hold] [-- PROGRAM [ARG ...]]`
 형태로 인수를 받습니다. 실행 파일 앞에 `--` 또는 `-e`를 넣으면 그 뒤의
 인수를 그대로 넘깁니다. 기본 프로그램은 `/bin/jihoop repl`입니다.
