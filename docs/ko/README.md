@@ -1,12 +1,13 @@
 # jterm
 
-Wayland 터미널에서 셸을 실행하고 한글을 입력하며 이미지와 GIF를 바로 확인하세요.
+Jihoox에서 Jihoop을 대화형으로 실행하거나 Linux에서 셸을 열고 출력 기록을 검색하세요.
 
 - [셸 열기](start.md)
 - [예제 보기](#예제)
 
 ## 가이드
 
+- [Jihoox에서 Jterm 사용하기](jihoox.md) ![](@/jihoop/computer.svg) JWC 창이나 전체 화면에서 Jihoop 또는 Jsh를 실행합니다.
 - [입력과 단축키](input.md) ![](@/jihoop/typewriter.svg) 한글을 조합하고, 필요한 부분만 복사하고, 지나간 출력을 다시 읽습니다.
 - [이미지 출력](images.md) ![](@/jihoop/picture.svg) 터미널에 그림을 띄우고 GIF를 재생합니다. 전송 방식별 제한도 확인하세요.
 - [터미널 내장](embed.md) ![](@/jihoop/computer.svg) gui 창 안에서 독립된 가상 터미널을 열고 입력과 스크롤 이력을 관리합니다.

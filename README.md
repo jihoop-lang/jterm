@@ -2,10 +2,16 @@
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [Korean](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
-A Linux terminal emulator written in Jihoop. The standalone window runs
-one shell or program on its own pseudo-terminal (PTY). The `gui` library
-handles Wayland and Vulkan. `tui` supplies character boundaries and
-column widths.
+A terminal emulator written in Jihoop for Linux and Jihoox. Both builds
+share the VT parser, Unicode grid, scrollback and reflow engine.
+
+**[Run on Jihoox](https://jihoop-lang.github.io/jterm/jihoox/)** ·
+Open the Jihoop REPL with **Ctrl+G**, then **Enter** in JWC, or run
+`:run /bin/jterm` from the Jihoox desktop image. [Build the JX64 app](docs/jihoox.md#build-and-test-on-the-host).
+
+On Linux the standalone window runs one shell or program on its own
+pseudo-terminal (PTY). The `gui` library handles Wayland and Vulkan.
+`tui` supplies character boundaries and column widths.
 
 **In 0.8.0** the terminal reflows wrapped output on resize and keeps
 pasted text ahead of the next keystroke. Full-screen applications can

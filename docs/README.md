@@ -1,12 +1,13 @@
 # jterm
 
-Run a shell, search scrollback and view images in a Wayland terminal.
+Run the Jihoop REPL on Jihoox, or open a shell and search scrollback on Linux.
 
 - [Open a shell](start.md)
 - [Examples](#examples)
 
 ## Guides
 
+- [Jterm on Jihoox](jihoox.md) ![](@/jihoop/computer.svg) Start Jihoop or Jsh in JWC or directly on the display.
 - [Keys and selection](input.md) ![](@/jihoop/typewriter.svg) Compose text, copy a selection and scroll back through earlier output.
 - [Inline images](images.md) ![](@/jihoop/picture.svg) Print a picture to the grid, play a GIF and check transfer limits.
 - [Embed a terminal](embed.md) ![](@/jihoop/computer.svg) Give a gui window its own PTY, event loop and scrollback.

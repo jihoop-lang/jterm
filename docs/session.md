@@ -2,7 +2,7 @@
 
 ## Install with Jihoop
 
-Use Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later.
+Use Git and [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) or later.
 Jihoop builds the entry in [project.jhp](../project.jhp) and installs Jihoop Gori
 and Gori Mono from gui. Installation needs no jway checkout.
 

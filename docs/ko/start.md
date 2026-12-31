@@ -1,6 +1,6 @@
 # 셸 실행과 종료 코드 확인
 
-Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
+Git과 [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 소스 선택과 업데이트 방법은 [Jihoop으로 설치하기](session.md#jihoop으로-설치하기)를 참고하세요.
 x86-64 또는 AArch64 리눅스의 로컬 Wayland 세션에서 터미널을 여세요.
 glibc 2.34 이상, libxkbcommon과 Vulkan 1.1이 필요합니다.
