@@ -26,8 +26,8 @@ pub fn test_command() -> i64 {
     if !pty.start(&p, &args[0], &vars[0], 80, 24) { return 1 }
     var win = zeroed(terminal.Size)
     let ok = !pty.resize(p.fd, 65536, 2) && pty.resize(p.fd, 91, 37) &&
-             terminal.size(p.fd, &win) == 0 && win.cols == 91 && win.rows == 37 &&
-             pty.launch(&p) == 0 && received(p.fd, "37 91\r\n한 글 $HOME||xterm-256color|truecolor|ok")
+        terminal.size(p.fd, &win) == 0 && win.cols == 91 && win.rows == 37 &&
+        pty.launch(&p) == 0 && received(p.fd, "37 91\r\n한 글 $HOME||xterm-256color|truecolor|ok")
     let result = pty.finish(&p)
     if !ok { return 2 }
     if result != 23 || p.pid != 0 { return 3 }
@@ -45,7 +45,7 @@ pub fn test_isolation() -> i64 {
     let a = mem.arena()
     var args: [6]*u8 = ["sh", "-c", "test ! -e /proc/self/fd/$1", "probe", mem.int_string(a, first.fd), null]
     let ok = pty.start(&second, &args[0], &vars[0], 80, 24) && pty.launch(&second) == 0 &&
-             received(second.fd, "")
+        received(second.fd, "")
     let result = pty.finish(&second)
     pty.finish(&first)
     mem.release(a)
@@ -84,5 +84,22 @@ pub fn test_failures() -> i64 {
     var vars = zeroed([1]*u8)
     if !pty.start(&p, &args[0], &vars[0], 2, 1) { return 3 }
     if pty.finish(&p) == 0 { return 4 }
+    0
+}
+
+// An exec failure must be reaped before launch returns. A successful
+// program can return the same status without failing the launch.
+pub fn test_launch_status() -> i64 {
+    var args: [4]*u8 = ["/bin", "-c", "exit 126", null]
+    var vars = zeroed([1]*u8)
+    var p = zeroed(pty.Session)
+    if !pty.start(&p, &args[0], &vars[0], 20, 10) { return 1 }
+    let rejected = pty.launch(&p) == 126 && p.reaped && p.status == (126 << 8)
+    if pty.finish(&p) != 126 || !rejected { return 2 }
+
+    args[0] = "/bin/sh"
+    if !pty.start(&p, &args[0], &vars[0], 20, 10) { return 3 }
+    let ran = pty.launch(&p) == 0 && !p.reaped && received(p.fd, "")
+    if pty.finish(&p) != 126 || !ran { return 4 }
     0
 }
