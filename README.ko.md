@@ -28,7 +28,7 @@ Jem의 터미널 패널에서도 같은 기능을 쓸 수 있습니다.
 
 ## Jihoop으로 설치하기
 
-Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
+Git과 [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](project.jhp)에 지정한 실행 파일을 빌드하고
 gui에 들어 있는 Jihoop Gori와 Gori Mono를 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
@@ -180,7 +180,8 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 
 ## 검사된 Jihoop 코드로 입력 확인하기
 
-Jihoop 0.30.0 이상에서 [input.jihoop](input.jihoop)의 두 필터는
+[터미널](src/keys.jhp)은 [input.jihoop](input.jihoop)의 `inputCode`를
+각 유니코드 스칼라 값에 적용합니다. 같은 모듈의 두 텍스트 필터는
 `Alloc`과 `State` 효과만 사용하고 `Option(String)`을 반환합니다.
 
 * `commitText(text)`는 입력기가 확정한 텍스트를 유지하고 제어 문자를 제거합니다.

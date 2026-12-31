@@ -28,7 +28,7 @@ its output visible and show its exit status.
 
 ## Install with Jihoop
 
-Use Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later.
+Use Git and [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) or later.
 Jihoop builds the entry in [project.jhp](project.jhp) and installs Jihoop Gori
 and Gori Mono from gui. Installation needs no jway checkout.
 
@@ -182,8 +182,9 @@ search. Closing Find discards late replies.
 
 ## Inspect input in checked Jihoop
 
-With Jihoop 0.30.0 or later, [input.jihoop](input.jihoop) offers text
-filters that use only `Alloc` and `State`. Both return `Option(String)`.
+[The terminal](src/keys.jhp) uses `inputCode` from [input.jihoop](input.jihoop)
+for every decoded scalar. That module also provides two text filters that
+use only `Alloc` and `State`. Both return `Option(String)`.
 
 * `commitText(text)` keeps printable IME output and drops controls.
 * `pasteText(text)` accepts complete pastes of up to 256 KiB. It retains

@@ -1,6 +1,6 @@
 // Match src/keys.jhp on one completed IME commit or one complete paste.
 // Zero means skip this scalar. Bracket framing belongs to the PTY sender.
-def inputCode(code : u32, valid paste afterCR : Bool) : u32 =
+pub def inputCode(code : u32, valid paste afterCR : Bool) : u32 =
     if !valid then 0u32 else
     if code >= 32 && (code < 127 || code >= 160) then code else
     if paste && (code == 9 || code == 13) then code else
