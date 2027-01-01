@@ -1,7 +1,6 @@
-import "display.jhp" as ui
+import gui as ui
 import std.arena { Buffer, append, append_string, append_int, push }
 import std.utf8
-import "../input.jihoop" { inputCode }
 
 fn scalar(out: *Buffer, cp: i64) {
     var data = zeroed([4]u8)
@@ -9,29 +8,18 @@ fn scalar(out: *Buffer, cp: i64) {
     append(out, &data[0], n)
 }
 
-// Decode each complete scalar once. The checked policy handles controls,
-// malformed bytes and CRLF for both IME commits and clipboard payloads.
-fn text(out: *Buffer, data: *u8, bytes: i64, paste: bool) {
-    var i = 0
-    var after_cr = false
-    while i < bytes {
-        let cp = utf8.decode(data + i, bytes - i)
-        if cp.width == 0 { return }
-        let value = inputCode(cp.code as u32, cp.valid, paste, after_cr) as i64
-        if value != 0 {
-            if value < 128 { push(out, value) }
-            else if value == cp.code { append(out, data + i, cp.width) }
-            else { scalar(out, value) }
-        }
-        after_cr = cp.valid && cp.code == 13
-        i += cp.width
-    }
-}
-
 // Only final IM text reaches the PTY. Keep clipboard framing and key
 // modifiers separate from committed Unicode, including multi-scalar text.
 pub fn commit(out: *Buffer, data: *u8, bytes: i64) {
-    text(out, data, bytes, false)
+    var i = 0
+    while i < bytes {
+        let cp = utf8.decode(data + i, bytes - i)
+        if cp.width == 0 { return }
+        if cp.valid && cp.code >= 32 && (cp.code < 127 || cp.code >= 160) {
+            append(out, data + i, cp.width)
+        }
+        i += cp.width
+    }
 }
 
 fn modifier(mods: i64) -> i64 {
@@ -133,7 +121,19 @@ pub fn stroke(out: *Buffer, code: i64, mods: i64, application: bool) {
 pub fn paste(out: *Buffer, data: *u8, bytes: i64, bracketed: bool) {
     if bytes <= 0 { return }
     if bracketed { append_string(out, "\x1b[200~") }
-    text(out, data, bytes, true)
+    var i = 0
+    while i < bytes {
+        let v = data[i]
+        if v >= 128 {
+            let cp = utf8.decode(data + i, bytes - i)
+            if cp.valid && cp.code >= 160 { append(out, data + i, cp.width) }
+            i += cp.width
+            continue
+        } else if v == 10 {
+            if i == 0 || data[i - 1] != 13 { push(out, 13) }
+        } else if v == 13 || v == 9 || (v >= 32 && v != 127) { push(out, v) }
+        i += 1
+    }
     if bracketed { append_string(out, "\x1b[201~") }
 }
 

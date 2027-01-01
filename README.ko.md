@@ -2,16 +2,8 @@
 
 [사용 설명서](https://jihoop-lang.github.io/jterm/ko/) · [English](README.md) · [소스](src/main.jhp) · [테스트](tests/main.jhp) · [CI](ci.jhp)
 
-Jihoop으로 만든 Linux와 Jihoox용 터미널 에뮬레이터입니다. 두 환경에서 같은
-VT 해석기와 유니코드 격자를 쓰며 출력 이력을 보관하고 창 크기에 맞춰 줄을 재배치합니다.
-
-**[Jihoox에서 실행하기](https://jihoop-lang.github.io/jterm/ko/jihoox/)** ·
-데스크톱 이미지의 `jihoox>` 프롬프트에 `jihoox.jterm_ko()`를 입력하세요.
-JWC에서는 **Ctrl+G**를 누른 뒤 **Enter**를 누르면 Jihoop 대화형 실행기가 열립니다.
-[JX64 앱 빌드 방법](docs/ko/jihoox.md#호스트에서-빌드와-테스트)도 확인하세요.
-
-Linux에서 단독으로 실행하면 창 하나에 가상 터미널(PTY) 하나를 연결해
-셸이나 프로그램을 실행합니다. `gui`가
+Jihoop으로 만든 Linux용 터미널 에뮬레이터입니다. 단독으로 실행하면 창 하나에 가상
+터미널(PTY) 하나를 연결해 셸이나 프로그램을 실행합니다. `gui`가
 Wayland 창과 Vulkan 렌더링을 담당합니다. 글자 경계와 화면에서 차지하는
 칸 수는 터미널 안에서 실행하는 프로그램과 똑같이 `tui`로 계산합니다.
 
@@ -36,7 +28,7 @@ Jem의 터미널 패널에서도 같은 기능을 쓸 수 있습니다.
 
 ## Jihoop으로 설치하기
 
-Git과 [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
+Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
 Jihoop은 [project.jhp](project.jhp)에 지정한 실행 파일을 빌드하고
 gui에 들어 있는 Jihoop Gori와 Gori Mono를 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
@@ -186,41 +178,6 @@ Wayland 컴포지터 설정에서 입력기를 선택하세요. jterm은
 
 ![grep 출력에서 Prompt를 찾는 화면](examples/find.png)
 
-## 검사된 Jihoop 코드로 입력 확인하기
-
-[터미널](src/keys.jhp)은 [input.jihoop](input.jihoop)의 `inputCode`를
-각 유니코드 스칼라 값에 적용합니다. 같은 모듈의 두 텍스트 필터는
-`Alloc`과 `State` 효과만 사용하고 `Option(String)`을 반환합니다.
-
-* `commitText(text)`는 입력기가 확정한 텍스트를 유지하고 제어 문자를 제거합니다.
-* `pasteText(text)`는 완성된 붙여넣기 텍스트를 256KiB까지 받습니다.
-  탭과 단독 CR은 그대로 두고 LF와 CRLF를 각각 CR 하나로 바꿉니다.
-
-두 필터 모두 잘못된 UTF-8은 한 바이트씩 건너뛰며 원래 입력의 U+FFFD는
-보존합니다. 한 번에 읽은 바이트가 문자 중간에서 끊길 수 있으므로 입력을
-모두 합쳐서 전달하세요. [예제](examples/input.jihoop)는 디스플레이나
-PTY, 셸을 열지 않고 붙여넣기 시작·종료 표시를 붙이기 전의 바이트를
-표준 출력에 씁니다.
-
-```sh
-jihoop build checked_input --offline -O3
-printf '한글\r\nabc\t' > out/input.txt
-out/checked-input commit out/input.txt > out/commit.bin
-out/checked-input paste out/input.txt > out/paste.bin
-jihoop test --offline -O3 checked
-```
-
-입력기 확정 파일에는 `한글abc`가 들어갑니다. 붙여넣기 파일에는
-`abc` 앞에 CR이, 뒤에 탭이 추가됩니다. 선택 테스트는 두 모드의 결과를
-[터미널 입력 코드](src/keys.jhp)와 비교합니다. 모드별로 허용하는 제어
-문자와 잘못된 바이트 제거에 대한 세 명제의 증명도 따로 검사할 수 있습니다.
-
-```sh
-jihoop check --offline --cubical-proof out/input.jcube input.jihoop
-jihoop check --offline --cubical-goals out/input.jgoals input.jihoop
-jproof out/input.jcube out/input.jgoals
-```
-
 ## 터미널 동작
 
 `TERM=xterm-256color`와 `COLORTERM=truecolor`를 설정합니다. 일반적인 VT
@@ -323,19 +280,6 @@ Kitty 프로토콜로 PNG를 자를 때는 송신자가 지정한 원본 픽셀 
 이미지 32개, 배치 64개까지 보관합니다. 한도를 넘으면 오래된 항목부터
 지웁니다. GIF는 화면에 보일 때만 재생합니다. PTY는 그리드의 픽셀 크기를
 알려 주며 CSI `14t`와 `16t`에 응답합니다.
-
-압축된 Kitty RGB·RGBA 이미지를 받으면 [디코더](src/pictures.jhp)가
-선언된 바이트 수만큼 최종 픽셀 버퍼에 바로 압축을 풉니다.
-[검사된 변환 함수](pixels.jihoop)는 그 버퍼의 끝에서부터 RGB 세 바이트씩을
-RGBA로 확장합니다. 임시 이미지에 필요했던 픽셀당 3~4바이트를 아낍니다.
-색상 채널을 보존하고 알파를 불투명하게 설정하는지 두 증명으로 확인할 수 있습니다.
-
-```sh
-jihoop test --offline pixels images/kitty images/rejected
-jihoop check --offline --cubical-proof out/pixels.jcube pixels.jihoop
-jihoop check --offline --cubical-goals out/pixels.jgoals pixels.jihoop
-jproof out/pixels.jcube out/pixels.jgoals
-```
 
 ## 다른 창에 터미널 넣기
 

@@ -1,6 +1,6 @@
 # Start a shell and check its exit status
 
-Use Git and [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) or later.
+Use Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later.
 See [Install with Jihoop](session.md#install-with-jihoop) for source and update options.
 Run the commands from a terminal on x86-64 or AArch64 Linux with a local
 Wayland session, glibc 2.34+, libxkbcommon and Vulkan 1.1.

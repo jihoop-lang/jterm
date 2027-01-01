@@ -1,14 +1,13 @@
 // A terminal has its own bounded image store, shared by its two pages.
 // The decoder supplies pixels. A window texture is only needed at paint time.
-import "display.jhp" as ui
+import gui as ui
 import image as codec
 import compress
 import "transfer.jhp" as wire
-import "../pixels.jihoop" { expandRgb }
 import std.arena as mem
 import std.bytes { copy_bytes, equal_bytes }
 
-const BUDGET = ui.BUDGET
+const BUDGET = 67108864
 const SLOTS = 32
 const PLACEMENTS = 64
 
@@ -64,33 +63,6 @@ fn accept_file(pic: *Picture, s: *codec.Sequence) -> bool {
     true
 }
 
-// Inflate directly into the final allocation. Limit the decoder to the
-// declared input size even when the RGBA allocation has room for more.
-fn raw_pixels(pic: *Picture, o: *wire.Options, data: *u8, size: i64, expected: i64) -> bool {
-    if !o.compressed && size != expected { return false }
-    let cost = o.source_width * o.source_height * 4
-    let storage = mem.arena()
-    let pixels = mem.alloc_slice(u8, storage, cost)
-    if o.compressed {
-        if compress.zlib(data, size, pixels.data, expected) != expected {
-            mem.release(storage)
-            return false
-        }
-    } else {
-        copy_bytes(pixels.data, data, size)
-    }
-    if o.format == 24 && !expandRgb(pixels, expected as u64) {
-        mem.release(storage)
-        return false
-    }
-    pic.width = o.source_width
-    pic.height = o.source_height
-    pic.cost = cost
-    pic.storage = storage
-    pic.raw = pixels.data
-    true
-}
-
 // PNG is a complete file in Kitty's format 100. For raw pixels, the
 // dimensions bound decompression and the payload length must match exactly.
 pub fn decode(t: *wire.Transfer, pic: *Picture) -> bool {
@@ -102,22 +74,35 @@ pub fn decode(t: *wire.Transfer, pic: *Picture) -> bool {
     var expected = o.size
     if raw {
         if o.source_width < 1 || o.source_height < 1 || o.source_width > 8192 || o.source_height > 8192 ||
-            o.source_width * o.source_height > wire.PIXEL_LIMIT { return false }
+           o.source_width * o.source_height > wire.PIXEL_LIMIT { return false }
         expected = o.source_width * o.source_height * (o.format / 8)
     } else if o.kitty && o.format != 100 { return false }
-    if o.compressed && (expected < 1 || expected > wire.FILE_LIMIT * 2) { return false }
-    if raw {
-        if !raw_pixels(pic, o, data, size, expected) { return false }
-        pic.id = o.id
-        return true
-    }
     if o.compressed {
+        if expected < 1 || expected > wire.FILE_LIMIT * 2 { return false }
         let pixels = mem.alloc(t.data.arena, expected)
         if compress.zlib(data, size, pixels, expected) != expected { return false }
         data = pixels
         size = expected
     }
-    if o.kitty {
+    if raw {
+        if size != expected { return false }
+        pic.width = o.source_width
+        pic.height = o.source_height
+        pic.cost = pic.width * pic.height * 4
+        pic.storage = mem.arena()
+        pic.raw = mem.alloc(pic.storage, pic.cost)
+        if o.format == 32 { copy_bytes(pic.raw, data, size) }
+        else {
+            var i = 0
+            while i < pic.width * pic.height {
+                pic.raw[i*4] = data[i*3]
+                pic.raw[i*4+1] = data[i*3+1]
+                pic.raw[i*4+2] = data[i*3+2]
+                pic.raw[i*4+3] = 255
+                i += 1
+            }
+        }
+    } else if o.kitty {
         // A Kitty crop addresses the stored PNG, even when it has an eXIf tag.
         if size < 8 || !equal_bytes(data, "\x89PNG\r\n\x1a\n", 8) { return false }
         if !open_file(pic, data, size) { return false }

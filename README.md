@@ -2,17 +2,10 @@
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [Korean](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
-A terminal emulator written in Jihoop for Linux and Jihoox. Both builds
-share the VT parser, Unicode grid, scrollback and reflow engine.
-
-**[Run on Jihoox](https://jihoop-lang.github.io/jterm/jihoox/)** ·
-At the `jihoox>` prompt of a desktop image, enter `jihoox.jterm()`.
-In JWC, press **Ctrl+G**, then **Enter** to open a Jihoop REPL.
-[Build the JX64 app](docs/jihoox.md#build-and-test-on-the-host).
-
-On Linux the standalone window runs one shell or program on its own
-pseudo-terminal (PTY). The `gui` library handles Wayland and Vulkan.
-`tui` supplies character boundaries and column widths.
+A Linux terminal emulator written in Jihoop. The standalone window runs
+one shell or program on its own pseudo-terminal (PTY). The `gui` library
+handles Wayland and Vulkan. `tui` supplies character boundaries and
+column widths.
 
 **In 0.8.0** the terminal reflows wrapped output on resize and keeps
 pasted text ahead of the next keystroke. Full-screen applications can
@@ -35,7 +28,7 @@ its output visible and show its exit status.
 
 ## Install with Jihoop
 
-Use Git and [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) or later.
+Use Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later.
 Jihoop builds the entry in [project.jhp](project.jhp) and installs Jihoop Gori
 and Gori Mono from gui. Installation needs no jway checkout.
 
@@ -187,42 +180,6 @@ search. Closing Find discards late replies.
 
 ![Finding Prompt in the output of grep](examples/find.png)
 
-## Inspect input in checked Jihoop
-
-[The terminal](src/keys.jhp) uses `inputCode` from [input.jihoop](input.jihoop)
-for every decoded scalar. That module also provides two text filters that
-use only `Alloc` and `State`. Both return `Option(String)`.
-
-* `commitText(text)` keeps printable IME output and drops controls.
-* `pasteText(text)` accepts complete pastes of up to 256 KiB. It retains
-  Tab, turns LF and CRLF into one Return each, and keeps a lone Return.
-
-Both filters drop malformed UTF-8 one byte at a time and preserve an
-actual U+FFFD. Provide the complete input, since a read can end partway
-through a multibyte sequence. The [example](examples/input.jihoop)
-writes the payload before bracket framing to standard output without
-opening a display, PTY or shell.
-
-```sh
-jihoop build checked_input --offline -O3
-printf '한글\r\nabc\t' > out/input.txt
-out/checked-input commit out/input.txt > out/commit.bin
-out/checked-input paste out/input.txt > out/paste.bin
-jihoop test --offline -O3 checked
-```
-
-The commit file contains `한글abc`. The paste file also has a Return
-before `abc` and a Tab after it. The optional tests compare both modes
-with [the terminal's input code](src/keys.jhp). Check three properties
-of the scalar filter independently, covering permitted controls in each
-mode and rejection of malformed bytes.
-
-```sh
-jihoop check --offline --cubical-proof out/input.jcube input.jihoop
-jihoop check --offline --cubical-goals out/input.jgoals input.jihoop
-jproof out/input.jcube out/input.jgoals
-```
-
 ## Terminal behavior
 
 jterm sets `TERM=xterm-256color` and `COLORTERM=truecolor`. It handles
@@ -330,19 +287,6 @@ Each transfer accepts up to 16 MiB after Base64 decoding and up to
 up to 32 images and 64 placements within a 64 MiB budget for pixel data
 and playback buffers. Oldest entries leave first. GIFs advance only
 while visible. The PTY reports grid pixels and answers CSI `14t` and `16t`.
-
-For compressed Kitty RGB and RGBA images the [decoder](src/pictures.jhp)
-inflates the declared number of bytes directly into the final pixel buffer.
-[The checked conversion](pixels.jihoop) expands RGB triples backwards in
-that buffer. This saves a temporary decoded image of three or four bytes
-per pixel. Two proofs cover the packed RGB channels and opaque alpha.
-
-```sh
-jihoop test --offline pixels images/kitty images/rejected
-jihoop check --offline --cubical-proof out/pixels.jcube pixels.jihoop
-jihoop check --offline --cubical-goals out/pixels.jgoals pixels.jihoop
-jproof out/pixels.jcube out/pixels.jgoals
-```
 
 ## Embed a terminal
 

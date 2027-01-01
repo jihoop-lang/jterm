@@ -1,3 +1,0 @@
-const COLUMN_LIMIT = 512
-const ROW_LIMIT = 256
-const LINES = 1024

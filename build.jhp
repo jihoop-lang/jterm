@@ -1,23 +1,11 @@
-import std.build { Context, jihoop, program, mkdir, run }
+import std.build { Context, jihoop }
 import "development.jhp" as development
 
 // Build the terminal and link fonts from the selected gui revision.
 pub fn build(ctx: *Context) { development.build(ctx, "out") }
-
-// Inspect the bytes of a complete paste or IME commit without opening a PTY.
-pub fn checked_input(ctx: *Context) {
-    program(ctx, "examples/input.jihoop", "out/checked-input");
-}
 
 // Build the private Wayland server used for display tests.
 pub fn compositor(ctx: *Context) { jihoop(ctx, ["-C", "../jway", "build", "--offline", ctx.opt]) }
 
 // Build the optional EGL importer for the private server.
 pub fn egl(ctx: *Context) { jihoop(ctx, ["-C", "../jway", "build", "egl", "--offline", ctx.opt]) }
-
-// The child compiler needs the full native Jihoox service set.
-pub fn jihoox(ctx: *Context) {
-    mkdir(ctx, "out/jihoox")
-    run(ctx, [ctx.compiler, "build", "--offline", ctx.opt, "--target", "jihoox",
-            "--services", "all", "src/jihoox/main.jhp", "-o", "out/jihoox/jterm"])
-}

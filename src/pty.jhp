@@ -12,7 +12,7 @@ pub struct Session {
 
 pub fn resize_pixels(fd: i64, cols: i64, rows: i64, width: i64, height: i64) -> bool {
     if cols < 1 || rows < 1 || cols > 65535 || rows > 65535 ||
-        width < 0 || height < 0 || width > 65535 || height > 65535 { return false }
+       width < 0 || height < 0 || width > 65535 || height > 65535 { return false }
     var s = zeroed(Size)
     s.rows = rows as u16
     s.cols = cols as u16
@@ -36,7 +36,7 @@ fn environment(a: *mem.Arena, entries: **u8) -> **u8 {
     while i < count {
         let v = entries[i]
         if !has_prefix(v, "TERM=") && !has_prefix(v, "COLORTERM=") &&
-            !has_prefix(v, "LINES=") && !has_prefix(v, "COLUMNS=") {
+           !has_prefix(v, "LINES=") && !has_prefix(v, "COLUMNS=") {
             vars[n] = v
             n += 1
         }
@@ -97,22 +97,6 @@ pub fn hangup(p: *Session) {
     if p.deadline == 0 { p.deadline = os_millis() + 500 }
 }
 
-fn reap(p: *Session) {
-    hangup(p)
-    while !exited(p) {
-        if os_millis() >= p.deadline {
-            syscall(LINUX_NR_KILL, p.pid, 9)
-            var result = os_wait(p.pid, &p.status)
-            while result == -4 { result = os_wait(p.pid, &p.status) }
-            if result != p.pid { p.status = 1 << 8 }
-            p.reaped = true
-            break
-        }
-        if p.pidfd >= 0 { os_wait_fd(p.pidfd, POLLIN, 100) }
-        else { os_poll(null, 0, 5) }
-    }
-}
-
 pub fn finish(p: *Session) -> i64 {
     if p.pid <= 0 { return 1 }
     if p.gate >= 0 { os_close(p.gate) }
@@ -122,7 +106,18 @@ pub fn finish(p: *Session) -> i64 {
     var tty = poll_fd(p.fd, 0)
     let hung_up = os_poll_fds(&tty, 1, 0) > 0 && (poll_events(tty) & POLLHUP) != 0
     if !hung_up { os_close(p.fd) }
-    reap(p)
+    hangup(p)
+    while !exited(p) {
+        if os_millis() >= p.deadline {
+            syscall(LINUX_NR_KILL, p.pid, 9)
+            var result = os_wait(p.pid, &p.status)
+            while result == -4 { result = os_wait(p.pid, &p.status) }
+            if result != p.pid { p.status = 1 << 8 }
+            break
+        }
+        if p.pidfd >= 0 { os_wait_fd(p.pidfd, POLLIN, 100) }
+        else { os_poll(null, 0, 5) }
+    }
     if hung_up { os_close(p.fd) }
     if p.pidfd >= 0 { os_close(p.pidfd) }
     let status = p.status
@@ -154,7 +149,7 @@ fn child(gate: i64, slave: i64, args: **u8, entries: **u8) {
     if got != 1 { os_exit(1) }
     var code = 126
     if syscall(LINUX_NR_SETSID) >= 0 && syscall(LINUX_NR_IOCTL, slave, TIOCSCTTY, 0) == 0 &&
-        os_dup(slave, 0) == 0 && os_dup(slave, 1) == 1 && os_dup(slave, 2) == 2 {
+       os_dup(slave, 0) == 0 && os_dup(slave, 1) == 1 && os_dup(slave, 2) == 2 {
         let a = mem.arena()
         let err = execute(a, args, environment(a, entries))
         if err == -2 || err == -20 { code = 127 }
@@ -168,7 +163,7 @@ fn child(gate: i64, slave: i64, args: **u8, entries: **u8) {
 // launch cancels the command without running any of its code.
 pub fn start(p: *Session, args: **u8, entries: **u8, cols: i64, rows: i64) -> bool {
     if p.pid > 0 || args == null || args[0] == null || entries == null ||
-        cols < 1 || rows < 1 || cols > 65535 || rows > 65535 { return false }
+       cols < 1 || rows < 1 || cols > 65535 || rows > 65535 { return false }
     let fd = syscall(LINUX_NR_OPENAT, -100, "/dev/ptmx", TTY_FLAGS)
     if fd < 0 { return false }
     var lock = 0
@@ -212,8 +207,5 @@ pub fn launch(p: *Session) -> i64 {
     os_close(p.gate)
     p.gate = -1
     if got < 0 { return 1 }
-    // The failure byte precedes os_exit. Keep the master open until
-    // wait4 saves the status so an immediate finish cannot send SIGHUP.
-    if got == 1 { reap(p) }
     code as i64
 }
