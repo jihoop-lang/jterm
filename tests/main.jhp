@@ -5,3 +5,4 @@ pub import "keys.jhp" as keys
 pub import "paste.jhp" as paste
 pub import "search.jhp" as search
 pub import "cli.jhp" as cli
+pub import "themes.jhp" as themes

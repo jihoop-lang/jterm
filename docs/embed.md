@@ -43,3 +43,40 @@ Send `gui.Focus(false)` when switching panes or call `jterm.cancel_paste(t)`
 when opening a local prompt. Discard replies for closed sessions. Hosts
 that deliver clipboard text directly can still use `jterm.event`. Only
 requests started through jterm can hold later keystrokes in order.
+
+## Share or override a theme
+
+`open` and `open_with_fonts` keep the original Iris defaults. To supply a
+[profile](themes.md), prepare one `jterm.Appearance` per distinct look on a
+window. A session borrows its fonts and optional background texture.
+
+`jterm.prepare_appearance(a, window, entries, &profile, fonts, options, &look)`
+returns an empty string on success. Use a profile loaded for `jterm` and
+enable `options` to read `apps.jterm`. To inherit the host's choices, supply
+its profile and fonts and disable `options`. Supplied fonts determine the
+base size. A zeroed `jterm.Fonts` uses the profile's settings.
+`jterm.check_appearance` checks options without a display. `jterm.check_assets`
+also decodes configured assets.
+
+The host owns window chrome, shortcuts, icons and component layers.
+Use `gui.theme.prepare_icons` and `gui.theme.apply_icons` to install the
+window's icons and parts before releasing the preparation arena.
+Embedded terminals use the host window's `jterm.track` and `jterm.thumb` rules.
+
+1. Open a session with `jterm.open_styled(t, window, arena, area, &look, argv, entries)`.
+   The first PTY size includes the chosen padding and font.
+2. Prepare each update in a fresh appearance. Use `jterm.apply_appearance(t, &next)` in the same area or `jterm.apply_in_area(t, area, &next)` to move
+   and restyle in one step. For several distinct sessions on the same window,
+   use `jterm.apply_many([left, right], [left_area, right_area], &next)`.
+   Changes in grid size reflow the text and clear the selection. Zoom
+   adjustments, queued input, composition and the PTY survive the change.
+3. On success, redraw the affected panes and release the former appearance
+   once no sessions borrow it. On failure, the old views remain active and
+   `jterm.release_appearance(window, &next)` can discard the candidate.
+   During a batch, child processes may have already received a resize
+   signal. jterm attempts to restore earlier PTY dimensions on failure.
+
+After preparation the parser arena can be released. Free each owned
+appearance with `jterm.release_appearance(window, &look)` after its last
+session closes or switches and before closing the window. A copied value
+borrows the texture and does not own another reference.

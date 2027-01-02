@@ -3,9 +3,10 @@ import "../testing/fixture.jhp" { headless }
 import "../testing/terminal.jhp" as term
 import "../testing/grid.jhp" as grid
 import gui.design as design
+import gui as ui
 import gui.testing.pixels as px
 import std.result { Ok, Err }
-import std.task { Context, read, set_env, getenv, jihoop }
+import std.task { Context, read, set_env, getenv, jihoop, write, replace_file }
 import std.testing { expect, expect_equal, fail }
 import std.text { contains, replace }
 
@@ -419,3 +420,180 @@ pub fn test_damage(ctx: *Context) { character(ctx, false) }
 
 // Upload the two changed cells to Vulkan and restore the exact original picture.
 pub fn test_vulkan_damage(ctx: *Context) { character(ctx, true) }
+
+// A reload repaints past ANSI output, preserves an explicitly identical
+// truecolor, and does not steal keystrokes from the foreground program.
+pub fn test_theme_reload(ctx: *Context) {
+    headless(ctx, false)
+    write(ctx, "live.json", `{"base":"iris"}`)
+    let d = way.session(ctx, 1280, 960)
+    let script: str = `stty icanon echo
+printf '\033[41m  \033[48;2;255;141;157m  \033[0m'
+read line; printf '%s' "$line" >typed; stty size >geometry; read end`
+    let w = term.open_with(d, ["sh", "-c", script], ["--theme", "live.json", "--font-size", "17"])
+    let size = way.info(w)
+    expect_equal(size.width, 988)
+    expect_equal(size.height, 668)
+    let width = size.width
+    way.wait_pixels(w, fn img => px.at(img, width, 14, 12) == design.RED && px.at(img, width, 34, 12) == design.RED)
+    way.type_text(w, "ab")
+    way.wait_pixels(w, fn img => px.at(img, width, 74, 12) == design.ACCENT)
+    let next: str = `{"colors":{"red":"#248d92","background":"#243235"},
+        "apps":{"jterm":{"toolbar":"bottom","font_size":28,"cursor_color":"#ffabcd"}}}`
+    replace_file(ctx, "live.json", next)
+    way.key(w, "Ctrl+Shift+r")
+    let recolored = way.wait_pixels(w, fn img => px.at(img, width, 14, 12) == 0x248d92)
+    expect_equal(px.at(recolored, width, 34, 12), design.RED)
+    expect_equal(px.at(recolored, width, 74, 12), 0xffabcd)
+    expect_equal(px.at(recolored, width, 0, 0), 0x243235)
+    let first = way.info(w)
+    expect_equal(first.damage_pixels, width * size.height)
+    way.key(w, "c")
+    way.wait_pixels_after(w, first.frame, 4000, fn img => px.at(img, width, 84, 12) == 0xffabcd)
+    expect_equal(way.info(w).damage_pixels, 20 * 23)
+    way.compare(d)
+    for invalid in [
+        `{"base":"light","apps":{"jterm":{"cursor":"round"}}}`,
+        `{"base":"light","apps":{"jterm":{"background_image":"missing.png"}}}`,
+        `{"base":"light","icons":{"Search":"missing.png"}}`
+    ] {
+        replace_file(ctx, "live.json", invalid)
+        let frame = way.info(w).frame
+        way.key(w, "Ctrl+Shift+r")
+        let kept = way.wait_pixels_after(w, frame, 4000, fn img => px.at(img, width, 0, 0) == 0x243235)
+        expect_equal(px.at(kept, width, 14, 12), 0x248d92)
+        expect_equal(px.at(kept, width, 84, 12), 0xffabcd)
+    }
+    way.key(w, "Ctrl+Shift+p")
+    way.wait_pixels(w, fn img => px.at(img, width, 14, 12) == design.LIGHT_RED)
+    way.key(w, "Ctrl+Shift+p")
+    way.wait_pixels(w, fn img => px.at(img, width, 14, 12) == design.RED)
+    replace_file(ctx, "live.json", next)
+    way.key(w, "Ctrl+Shift+r")
+    way.wait_pixels(w, fn img => px.at(img, width, 14, 12) == 0x248d92)
+    term.line(w, "d")
+    term.wait_file("typed", "abcd")
+    term.wait_file("geometry", "25 96\n")
+    way.key(w, "Return")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+}
+
+// Exercise the real hit targets after reordering icons and after the
+// configured search overlay and zoom controls change the visible grid.
+pub fn test_theme_toolbar(ctx: *Context) {
+    headless(ctx, false)
+    write(ctx, "buttons.json", `{"base":"light","metrics":{"motion_ms":0},
+        "apps":{"jterm":{"toolbar":"top","toolbar_size":56,"toolbar_gap":10,
+        "padding_x":24,"padding_y":20,"search":"top-right",
+        "toolbar_items":["find","zoom_in","scale","palette"]}}}`)
+    set_env(ctx, "JTERM_THEME", "buttons.json")
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", `read line; printf '%s' "$line" >typed; stty size >geometry; read end`])
+    let size = way.info(w)
+    expect_equal(size.width, 1008)
+    expect_equal(size.height, 740)
+    let width = size.width
+    way.wait_pixels(w, fn img => px.at(img, width, 24, 76) == design.LIGHT_ACCENT)
+    way.motion(w, 28, 28)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, width, 24, 76) == design.LIGHT_CANVAS)
+    way.type_text(w, "hidden")
+    way.key(w, "Escape")
+    way.wait_pixels(w, fn img => px.at(img, width, 24, 76) == design.LIGHT_ACCENT)
+    way.motion(w, 76, 28)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, width, 34, 76) == design.LIGHT_ACCENT)
+    term.line(w, "only")
+    term.wait_file("typed", "only")
+    term.wait_file("geometry", "26 87\n")
+    way.motion(w, 196, 28)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, width, 0, 0) == design.CANVAS)
+    way.key(w, "Return")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+}
+
+// Recover a missing automatic profile and replace its icon set on the fly.
+pub fn test_theme_automatic(ctx: *Context) {
+    headless(ctx, false)
+    set_env(ctx, "JTERM_THEME", "auto.json")
+    var swatch = zeroed(ui.Window)
+    expect(ui.offscreen(&swatch, 64, 48))
+    expect(ui.clear(&swatch, 0xc91072) && ui.present(&swatch))
+    expect(ui.capture_png(&swatch, "icon.png"))
+    ui.close(&swatch)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open(d, ["sh", "-c", "read line"])
+    let width = way.info(w).width
+    way.wait_pixels(w, fn img => px.at(img, width, 14, 12) == design.ACCENT)
+    write(ctx, "auto.json", `{"base":"light","icons":{"Terminal":"icon.png"},
+        "apps":{"jterm":{"toolbar":"top","toolbar_size":56,"padding_x":24,"padding_y":20}}}`)
+    way.key(w, "Ctrl+Shift+r")
+    let loaded = way.wait_pixels(w, fn img => px.at(img, width, 27, 26) == 0xc91072)
+    expect_equal(px.at(loaded, width, 24, 76), design.LIGHT_ACCENT)
+    let last = way.info(w).frame
+    replace_file(ctx, "auto.json", `{"theme":"light"}`)
+    way.key(w, "Ctrl+Shift+r")
+    let builtin = way.wait_pixels_after(w, last, 4000, fn img => px.at(img, width, 27, 26) != 0xc91072)
+    expect_equal(px.at(builtin, width, 14, 12), design.LIGHT_ACCENT)
+    expect_equal(way.info(w).damage_pixels, width * way.info(w).height)
+    way.compare(d)
+    way.key(w, "Return")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+}
+
+// Reposition the strip and resize a running PTY. The same rectangles drive
+// layer state, hit testing, the command prompt and cursor-only damage.
+pub fn test_theme_sides(ctx: *Context) {
+    headless(ctx, false)
+    let raw: str = `{"parts":{
+        "jterm.toolbar":{"layers":[{"fill":"#142535"}],"inset":[2,2,2,2]},
+        "jterm.tool":{"layers":[{"fill":"#253646"},{"when":"hover","fill":"#364757"},
+            {"when":"pressed","fill":"#475868"},{"when":"selected","fill":"#586979"}]},
+        "jterm.search":{"layers":[{"fill":"#697a8a"}]},
+        "jterm.search_button":{"layers":[{"fill":"#192332"}]}},
+        "apps":{"jterm":{"toolbar":"left","toolbar_size":52,
+            "toolbar_items":["find","space","reload"],"search_style":"command"}}}`
+    write(ctx, "side.json", raw)
+    let d = way.session(ctx, 1280, 960)
+    let w = term.open_with(d, ["sh", "-c", `read line; printf '%s' "$line" >typed; stty size >geometry; read end`],
+        ["--theme","side.json"])
+    let width = way.info(w).width
+    expect_equal(width, 1040)
+    let first = way.wait_pixels(w, fn img => px.at(img, width, 66, 12) == design.ACCENT)
+    expect_equal(px.at(first, width, 0, 0), 0x142535)
+    expect_equal(px.at(first, width, 12, 13), 0x253646)
+    way.motion(w, 26, 25)
+    way.wait_pixels(w, fn img => px.at(img, width, 12, 13) == 0x364757)
+    way.button(w, "left", true)
+    way.wait_pixels(w, fn img => px.at(img, width, 12, 13) == 0x475868)
+    way.button(w, "left", false)
+    let opened = way.wait_pixels(w, fn img => px.at(img, width, 12, 13) == 0x586979)
+    expect_equal(px.at(opened, width, 54, 666), 0x697a8a)
+    expect_equal(px.at(opened, width, width - 10, 638), 0x192332)
+    way.type_text(w, "local")
+    way.motion(w, width - 28, 648)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, width, 66, 12) == design.ACCENT)
+    replace_file(ctx, "side.json", replace(ctx.mem, raw, "left", "right"))
+    way.key(w, "Ctrl+Shift+r")
+    let right = way.wait_pixels(w, fn img => px.at(img, width, 14, 12) == design.ACCENT)
+    expect_equal(px.at(right, width, width - 4, 0), 0x142535)
+    way.type_text(w, "a")
+    way.wait_pixels(w, fn img => px.at(img, width, 24, 12) == design.ACCENT)
+    expect_equal(way.info(w).damage_pixels, 20 * 23)
+    way.resize(w, 840, 438)
+    way.motion(w, 814, 26)
+    way.click(w)
+    way.wait_pixels(w, fn img => px.at(img, 840, 800, 13) == 0x586979)
+    way.key(w, "Escape")
+    term.line(w, "b")
+    term.wait_file("typed", "ab")
+    term.wait_file("geometry", "18 76\n")
+    way.key(w, "Return")
+    expect_equal(way.wait(w.app), 0)
+    way.close(d)
+}

@@ -6,7 +6,7 @@ struct Flow { lines: *Row, cols: i64, x: i64, y: i64 }
 fn fresh(f: *Flow) {
     let r = f.lines + (f.y % LINES)
     r.ending = HardBreak
-    clear_line(r, 0, f.cols, BG)
+    clear_line(r, 0, f.cols, DEFAULT_BG)
 }
 
 fn next_row(f: *Flow, ending: Ending) {
@@ -78,7 +78,7 @@ fn reflow(p: *Page, spare: **Row, old_cols: i64, old_rows: i64, cols: i64, rows:
                 next_row(&f, if x < text { TextWrap } else { LayoutWrap })
                 if x == 0 { start = f.y }
             }
-            write_cluster(f.lines + (f.y % LINES), f.x, *cell, BG)
+            write_cluster(f.lines + (f.y % LINES), f.x, *cell, DEFAULT_BG)
             let here = point(&f)
             f.x += width
             if y == p.y && p.x >= x && p.x < x + width {

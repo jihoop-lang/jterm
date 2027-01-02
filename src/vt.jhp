@@ -2,12 +2,9 @@
 fn level(n: i64) -> i64 { if n == 0 { 0 } else { 55 + n * 40 } }
 
 fn palette(i: i64) -> i64 {
-    // Theme only the 16 ANSI slots. Applications that select an exact
-    // cube entry, grayscale level or 24-bit color keep their own values.
-    let colors = [d.CONTROL, d.RED, d.GREEN, d.YELLOW, d.BLUE, d.VIOLET, d.CYAN, 0xd8d5cb,
-                  d.QUIET, 0xffb7ac, 0xd1e7ac, 0xffdaa1, 0xb5d6f4, 0xe0c5f3, 0xa9e9de, 0xfffdf5]
-    if i < 0 || i > 255 { return FG }
-    if i < 16 { return colors[i] }
+    // Only the first 16 slots follow the active palette.
+    if i < 0 || i > 255 { return DEFAULT_FG }
+    if i < 16 { return ANSI + i }
     if i >= 232 { return (8 + (i - 232) * 10) * 0x010101 }
     let k = i - 16
     (level(k / 36) << 16) | (level((k / 6) % 6) << 8) | level(k % 6)
@@ -34,7 +31,7 @@ fn color_reply(reply: *mem.Buffer, code: i64, slot: i64, rgb: i64, bell: bool) {
 
 // Accept query-only batches. OSC 4 alternates index and spec, while
 // OSC 10–12 advance to the next dynamic color after each spec.
-fn query_colors(reply: *mem.Buffer, text: str, bell: bool) -> bool {
+fn query_colors(reply: *mem.Buffer, p: *Palette, text: str, bell: bool) -> bool {
     var code = 0
     var slot = -1
     for i, field in split(text, ";") {
@@ -56,11 +53,11 @@ fn query_colors(reply: *mem.Buffer, text: str, bell: bool) -> bool {
             // The longest single response is OSC 4;255 with an ST terminator.
             if field != "?" || code > 12 || reply.len + 28 > 8192 { return false }
             if code == 4 {
-                color_reply(reply, code, slot, palette(slot), bell)
+                color_reply(reply, code, slot, rgb(p, palette(slot)), bell)
                 slot = -1
             } else {
-                let rgb = if code == 10 { FG } else if code == 11 { BG } else { d.ACCENT }
-                color_reply(reply, code, slot, rgb, bell)
+                let value = if code == 10 { p.text } else if code == 11 { p.background } else { p.cursor }
+                color_reply(reply, code, slot, value, bell)
                 code += 1
             }
         }
@@ -76,7 +73,7 @@ fn finish_string(g: *Grid, bell: bool) {
     // Reject an incomplete or oversized batch as a whole, preserving
     // replies already queued for other queries in this PTY read.
     let before = g.reply.len
-    if !query_colors(g.reply, str(t.header[..n]), bell) { g.reply.len = before }
+    if !query_colors(g.reply, &g.colors, str(t.header[..n]), bell) { g.reply.len = before }
 }
 
 // Return the number of parameters consumed by a color, or zero on a
@@ -121,8 +118,8 @@ fn style(g: *Grid) {
         if v == 7 || v == 27 { ink.reverse = v == 7 }
         if v == 8 || v == 28 { ink.invisible = v == 8 }
         if v == 9 || v == 29 { ink.strike = v == 9 }
-        if v == 39 { ink.fg = FG }
-        if v == 49 { ink.bg = BG }
+        if v == 39 { ink.fg = DEFAULT_FG }
+        if v == 49 { ink.bg = DEFAULT_BG }
         if v >= 30 && v <= 37 { ink.fg = palette(v - 30) }
         if v >= 40 && v <= 47 { ink.bg = palette(v - 40) }
         if v >= 90 && v <= 97 { ink.fg = palette(v - 82) }
@@ -158,6 +155,7 @@ fn mode(g: *Grid, v: i64, on: bool) {
     if v == 1004 { g.focus = on }
     if v == 1006 { g.sgr_mouse = on }
     if v == 2004 { g.bracketed = on }
+    if v == 2031 { g.notify_palette = on }
     if v == 2026 { if on { hold_frame(g) } else { show_frame(g) } }
 }
 
@@ -178,6 +176,7 @@ fn mode_status(g: *Grid, v: i64) -> i64 {
         else if v == 1006 { g.sgr_mouse }
         else if v == 2004 { g.bracketed }
         else if v == 2026 { g.sync_until != 0 }
+        else if v == 2031 { g.notify_palette }
         else { return 0 }
     if active { 1 } else { 2 }
 }
@@ -234,10 +233,7 @@ fn report(g: *Grid, b: u8, v: i64) {
         else if g.prefix == 0 { mem.append_string(reply, "\x1b[?1;2c") }
     }
     if b == 'n' && v == 5 { mem.append_string(reply, "\x1b[0n") }
-    if b == 'n' && v == 996 && g.prefix == '?' && g.index == 0 {
-        // Both the standalone and embedded terminals use the dark canvas.
-        if reply.len + 9 <= 8192 { mem.append_string(reply, "\x1b[?997;1n") }
-    }
+    if b == 'n' && v == 996 && g.prefix == '?' && g.index == 0 { report_theme(g) }
     if b == 'n' && v == 6 {
         mem.append_string(reply, if g.prefix == '?' { "\x1b[?" } else { "\x1b[" })
         mem.append_int(reply, g.page.y + 1 - (if g.origin { g.upper } else { 0 }))

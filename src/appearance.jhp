@@ -1,0 +1,322 @@
+// An appearance is a value snapshot shared by terminals on one window.
+// Only the optional image needs explicit release. The JSON tree and paths
+// belong to the caller and can be discarded after preparation.
+import gui as ui
+import gui.theme as th
+import image as codec
+import "grid.jhp" as grid
+import std.arena as mem
+import std.env
+import std.json
+import std.string { to_c, from_c }
+
+pub const PAD_X = 14
+pub const PAD_Y = 12
+pub const DEFAULT_SIZE = 17
+
+pub struct Fonts {
+    regular: ui.CellFont, bold: ui.CellFont, italic: ui.CellFont, bold_italic: ui.CellFont
+}
+
+pub type Edge = Hidden | Top | Bottom | West | East
+pub type Border = Bare | Line | Ring
+pub type Rail = Right | Left | Off
+pub type Tool = Title | Spacer | ZoomOut | Scale | ZoomIn | Find | Palette | Reload
+pub struct Toolbar {
+    edge: Edge, size: i64, gap: i64, items: [8]Tool, count: i64
+}
+
+pub struct Visual {
+    style: th.Theme, quiet: i64, red: i64, face: *ui.Face
+    pad_x: i64, pad_y: i64, cursor: i64, blink_ms: i64
+    rail: Rail, rail_width: i64, rail_auto: bool
+    search_top: bool, floating: bool, align: i64, command: bool
+    border: Border, opacity: i64, image_opacity: i64, image: ui.Image
+}
+
+pub struct Appearance {
+    fonts: Fonts, visual: Visual, colors: grid.Palette, toolbar: Toolbar
+}
+
+// This short-lived description borrows the profile until the window exists.
+pub struct Config {
+    look: Appearance, image: str, profile: th.Profile, pixels: i64
+}
+
+pub fn defaults(p: *th.Profile) -> Visual {
+    var v = zeroed(Visual)
+    v.style = p.style
+    v.quiet = p.quiet
+    v.red = p.red
+    v.pad_x = PAD_X
+    v.pad_y = PAD_Y
+    v.opacity = 100
+    v.image_opacity = 30
+    v.rail_width = 12
+    v.rail_auto = true
+    v
+}
+
+fn palette(p: *th.Profile) -> grid.Palette {
+    var colors = grid.iris_palette()
+    colors.text = p.style.text
+    colors.background = p.style.background
+    colors.cursor = p.style.accent
+    colors.light = p.light
+    // A light canvas needs legible versions of black, white and bright
+    // colors. Explicit apps.jterm.ansi entries can replace all 16 slots.
+    if p.light {
+        colors.ansi = [0x172235, p.red, p.green, p.yellow, p.blue, p.violet, p.cyan, 0x687285,
+            p.quiet, 0xd33364, 0x108461, 0xac6600, 0x3168ce, 0x9351c2, 0x00808b, 0x939898]
+    } else {
+        colors.ansi[0] = p.style.raised
+        colors.ansi[1] = p.red
+        colors.ansi[2] = p.green
+        colors.ansi[3] = p.yellow
+        colors.ansi[4] = p.blue
+        colors.ansi[5] = p.violet
+        colors.ansi[6] = p.cyan
+        colors.ansi[8] = p.quiet
+    }
+    colors
+}
+
+fn string(v: *json.Value) -> str {
+    let data = json.text(v)
+    if data == null || v.size > 4095 { return "" }
+    for ch in str(data) { if ch < 32 || ch == 127 { return "" } }
+    str(data)
+}
+
+fn tools(t: *Toolbar, v: *json.Value) -> bool {
+    if v.kind != json.ARRAY { return false }
+    t.count = 0
+    for i, item in json.children(v) {
+        if i < 0 || i >= t.items.len { return false }
+        let name = string(item)
+        let tool = if name == "title" { Title }
+            else if name == "space" { Spacer }
+            else if name == "zoom_out" { ZoomOut }
+            else if name == "scale" { Scale }
+            else if name == "zoom_in" { ZoomIn }
+            else if name == "find" { Find }
+            else if name == "palette" { Palette }
+            else if name == "reload" { Reload }
+            else { return false }
+        for prev in t.items[..i] { if prev == tool { return false } }
+        t.items[i] = tool
+        t.count += 1
+    }
+    t.count > 0
+}
+
+fn ansi(p: *grid.Palette, node: *json.Value) -> bool {
+    if node.kind != json.ARRAY { return false }
+    var count = 0
+    for i, child in json.children(node) {
+        let color = th.rgb(string(child))
+        if color < 0 || i < 0 || i >= p.ansi.len { return false }
+        p.ansi[i] = color
+        count += 1
+    }
+    count == p.ansi.len
+}
+
+fn search(v: *Visual, name: str) -> bool {
+    v.search_top = name == "top" || name == "top-left" || name == "top-right" || name == "top-center"
+    v.floating = name != "top" && name != "bottom"
+    v.align = if name == "top-left" || name == "bottom-left" { -1 }
+        else if name == "top-right" || name == "bottom-right" { 1 } else { 0 }
+    v.search_top || name == "bottom" || name == "bottom-left" || name == "bottom-right" || name == "bottom-center"
+}
+
+fn parse(a: *mem.Arena, p: *th.Profile, c: *Config) -> str {
+    let v = &c.look.visual
+    let colors = &c.look.colors
+    let options = p.options
+    if options == null { return "" }
+    if options.kind != json.OBJECT { return "apps.jterm must be an object" }
+    for node in json.children(options) {
+        let key = str(from_c(node.key))
+        if json.field(options, node.key) != node { return format(a, f"duplicate apps.jterm key '{key}'") }
+        if key == "font_size" {
+            c.pixels = json.integer(node)
+            if c.pixels < 9 || c.pixels > 48 { return "font_size must be 9..48" }
+        } else if key == "padding_x" || key == "padding_y" {
+            let n = json.integer(node)
+            if n < 0 || n > 128 { return format(a, f"{key} must be 0..128") }
+            if key == "padding_x" { v.pad_x = n } else { v.pad_y = n }
+        } else if key == "cursor" {
+            let shape = string(node)
+            v.cursor = if shape == "block" { 0 } else if shape == "underline" { 4 }
+                else if shape == "bar" { 6 } else if shape == "outline" { 7 } else { -1 }
+            if v.cursor < 0 { return "cursor must be block, underline, bar or outline" }
+        } else if key == "cursor_color" {
+            colors.cursor = th.rgb(string(node))
+            if colors.cursor < 0 { return "cursor_color must be a hex color" }
+        } else if key == "blink_ms" {
+            v.blink_ms = json.integer(node)
+            if v.blink_ms != 0 && (v.blink_ms < 100 || v.blink_ms > 5000) {
+                return "blink_ms must be 0 or 100..5000"
+            }
+        } else if key == "ansi" {
+            if !ansi(colors, node) { return "ansi must contain exactly 16 hex colors" }
+        } else if key == "scrollbar" {
+            let side = string(node)
+            if side == "left" { v.rail = Left }
+            else if side == "right" { v.rail = Right }
+            else if side == "off" { v.rail = Off }
+            else { return "scrollbar must be left, right or off" }
+        } else if key == "scrollbar_width" {
+            v.rail_width = json.integer(node)
+            if v.rail_width < 2 || v.rail_width > 32 { return "scrollbar_width must be 2..32" }
+        } else if key == "scrollbar_auto_hide" {
+            if node.kind != json.BOOLEAN { return "scrollbar_auto_hide must be a boolean" }
+            v.rail_auto = json.enabled(options, node.key)
+        } else if key == "search" {
+            if !search(v, string(node)) { return "search must specify the top or bottom edge, optionally with -left, -center or -right" }
+        } else if key == "search_style" {
+            let style = string(node)
+            if style != "icons" && style != "command" { return "search_style must be icons or command" }
+            v.command = style == "command"
+        } else if key == "frame" {
+            let name = string(node)
+            if name == "none" { v.border = Bare }
+            else if name == "line" { v.border = Line }
+            else if name == "ring" { v.border = Ring }
+            else { return "frame must be none, line or ring" }
+        } else if key == "toolbar" {
+            let edge = string(node)
+            if edge == "none" { c.look.toolbar.edge = Hidden }
+            else if edge == "top" { c.look.toolbar.edge = Top }
+            else if edge == "bottom" { c.look.toolbar.edge = Bottom }
+            else if edge == "left" { c.look.toolbar.edge = West }
+            else if edge == "right" { c.look.toolbar.edge = East }
+            else { return "toolbar must be none, top, bottom, left or right" }
+        } else if key == "toolbar_size" {
+            c.look.toolbar.size = json.integer(node)
+            if c.look.toolbar.size < 32 || c.look.toolbar.size > 96 { return "toolbar_size must be 32..96" }
+        } else if key == "toolbar_gap" {
+            c.look.toolbar.gap = json.integer(node)
+            if c.look.toolbar.gap < 0 || c.look.toolbar.gap > 24 { return "toolbar_gap must be 0..24" }
+        } else if key == "toolbar_items" {
+            if !tools(&c.look.toolbar, node) { return "toolbar_items must contain unique tool names" }
+        } else if key == "opacity" || key == "image_opacity" {
+            let n = json.integer(node)
+            if n < 0 || n > 100 { return format(a, f"{key} must be 0..100") }
+            if key == "opacity" { v.opacity = n } else { v.image_opacity = n }
+        } else if key == "background_image" {
+            let path = string(node)
+            if path.len == 0 || path.len > 4095 { return "expected a background_image path" }
+            c.image = th.asset(a, p, path)
+            if c.image.len == 0 || c.image.len > 4095 { return "invalid background_image path" }
+        } else { return format(a, f"unknown apps.jterm key '{key}'") }
+    }
+    ""
+}
+
+// A host inheriting its editor profile supplies its own font family and
+// skips apps.jterm. Independent profiles use the same parser as the CLI.
+pub fn configure(a: *mem.Arena, p: *th.Profile, options: bool, dst: *Config) -> str {
+    var c = zeroed(Config)
+    c.look.visual = defaults(p)
+    c.look.colors = palette(p)
+    c.look.toolbar = Toolbar {
+        edge: Hidden, size: 48, gap: 8,
+        items: [Title, Spacer, ZoomOut, Scale, ZoomIn, Palette, Reload, Find], count: 8,
+    }
+    c.pixels = DEFAULT_SIZE
+    c.profile = *p
+    if options {
+        let reason = parse(a, p, &c)
+        if reason.len != 0 { return reason }
+    }
+    *dst = c
+    ""
+}
+
+pub fn check_appearance(a: *mem.Arena, p: *th.Profile) -> str {
+    var c = zeroed(Config)
+    configure(a, p, true, &c)
+}
+
+// For a display-free check, decode every configured asset once. The
+// interactive path validates assets as it loads them into the window.
+pub fn check_assets(a: *mem.Arena, p: *th.Profile) -> str {
+    var c = zeroed(Config)
+    let options = configure(a, p, true, &c)
+    if options.len != 0 { return options }
+    let common = th.check_assets(a, p)
+    if common.len != 0 || c.image.len == 0 { return common }
+    let img = codec.load(to_c(a, c.image))
+    if img == null { return format(a, f"could not load background_image '{c.image}'") }
+    codec.free(img)
+    ""
+}
+
+// The bundled mono faces include Hangul at exactly two cells. Only a
+// custom face needs a second text face, matched to the requested style.
+fn cell_font(mono: *ui.Face, custom: *ui.Face, emoji: *ui.Face, px: i64) -> ui.CellFont {
+    let face = if custom == null { mono } else { custom }
+    let fallback = if custom == null { null } else { mono }
+    ui.CellFont { face, fallback: [fallback, emoji], pixels: px }
+}
+
+// A host can choose its own setting for the primary face and share this
+// family between an editor and its embedded terminals.
+pub fn font_family(w: *ui.Window, entries: **u8, px: i64, custom: *u8) -> Fonts {
+    var family = zeroed(Fonts)
+    if w == null || entries == null || px < 9 || px > 48 { return family }
+    let bundled = custom == null || custom[0] == 0
+    let override = if bundled { null } else { ui.cached_font(w, custom) }
+    if !bundled && override == null { return family }
+    let regular = ui.mono_font(w, entries, false, false)
+    let bold = ui.mono_font(w, entries, true, false)
+    let italic = ui.mono_font(w, entries, false, true)
+    let both = ui.mono_font(w, entries, true, true)
+    if bundled && (regular == null || bold == null || italic == null || both == null) { return family }
+    let emoji = ui.enable_emoji(w, entries)
+    family.regular = cell_font(regular, override, emoji, px)
+    family.bold = cell_font(bold, override, emoji, px)
+    family.italic = cell_font(italic, override, emoji, px)
+    family.bold_italic = cell_font(both, override, emoji, px)
+    family
+}
+
+// Acquire expensive resources only after all numeric and layout options
+// are valid. On errors dst remains usable, even if the image is missing.
+pub fn realize(a: *mem.Arena, w: *ui.Window, entries: **u8, c: *Config, family: Fonts, dst: *Appearance) -> str {
+    var look = c.look
+    look.fonts = family
+    if family.regular.face == null {
+        let custom = if c.profile.mono_font.len > 0 { to_c(a, c.profile.mono_font) } else { env.nonempty(entries, "JTERM_FONT") }
+        look.fonts = font_family(w, entries, c.pixels, custom)
+    }
+    if look.fonts.regular.face == null || look.fonts.regular.pixels < 9 || look.fonts.regular.pixels > 48 {
+        return "could not load terminal fonts. Check mono_font, JTERM_FONT and JIHOOP_GUI_ASSETS"
+    }
+    if c.profile.font.len > 0 {
+        look.visual.face = ui.cached_font(w, to_c(a, c.profile.font))
+        if look.visual.face == null { return format(a, f"could not load font '{c.profile.font}'") }
+    }
+    if c.image.len > 0 {
+        look.visual.image = ui.load_image(w, to_c(a, c.image))
+        if look.visual.image.width == 0 { return format(a, f"could not load background_image '{c.image}'") }
+    }
+    *dst = look
+    ""
+}
+
+pub fn prepare_appearance(a: *mem.Arena, w: *ui.Window, entries: **u8, p: *th.Profile,
+                          family: Fonts, options: bool, dst: *Appearance) -> str {
+    var config = zeroed(Config)
+    let reason = configure(a, p, options, &config)
+    if reason.len > 0 { return reason }
+    realize(a, w, entries, &config, family, dst)
+}
+
+// Call once for the owner after all borrowers have switched or closed.
+pub fn release_appearance(w: *ui.Window, look: *Appearance) {
+    if look.visual.image.width > 0 { ui.free_image(w, look.visual.image) }
+    *look = zeroed(Appearance)
+}

@@ -43,3 +43,40 @@ gui 앱에서 `jihoop add jterm`을 실행하고 `import jterm`으로 불러오�
 버리세요. 호스트가 직접 읽은 클립보드 텍스트도 기존처럼 `jterm.event`로
 전달할 수 있습니다. 이어서 누른 키까지 순서대로 보내려면 붙여넣기
 요청을 jterm에서 시작하세요.
+
+## 테마 공유와 개별 설정
+
+`open`과 `open_with_fonts`는 기존 Iris 기본값을 유지합니다.
+[테마](themes.md)를 전달하려면 창 안에서 같은 모양을 쓸 세션끼리
+`jterm.Appearance` 하나를 공유하세요. 세션은 글꼴과 배경 이미지를 빌려 씁니다.
+
+`jterm.prepare_appearance(a, window, entries, &profile, fonts, options, &look)`는
+성공하면 빈 문자열을 반환합니다. `jterm`용으로 읽은 프로필과 `options`에
+`true`를 전달하면 `apps.jterm`을 적용합니다. 호스트 설정을 따르려면 호스트
+프로필과 글꼴을 넘기고 `options`에 `false`를 지정합니다. 전달한 글꼴의 크기가
+본문의 기본 크기가 됩니다. `jterm.Fonts`가 0으로 초기화되어 있으면 프로필
+설정을 씁니다. `jterm.check_appearance`로 화면을 열지 않고 설정을 검사하고
+`jterm.check_assets`로 글꼴과 이미지까지 검사할 수 있습니다.
+
+창 장식, 단축키, 아이콘과 구성 요소 레이어는 호스트가 관리합니다.
+준비에 사용한 아레나를 해제하기 전에 `gui.theme.prepare_icons`와
+`gui.theme.apply_icons`로 창에 아이콘과 레이어를 적용하세요. 내장 터미널은
+호스트 창의 `jterm.track`과 `jterm.thumb` 설정을 사용합니다.
+
+1. `jterm.open_styled(t, window, arena, area, &look, argv, entries)`로
+   세션을 엽니다. 처음부터 여백과 글꼴을 반영한 크기로 PTY를 설정합니다.
+2. 바꿀 테마는 새 변수에 준비합니다. 같은 영역에는 `jterm.apply_appearance(t, &next)`,
+   위치와 크기도 바꿀 때는 `jterm.apply_in_area(t, area, &next)`를 씁니다.
+   같은 창의 여러 세션은 `jterm.apply_many([left, right], [left_area, right_area], &next)`로
+   한 번에 변경할 수 있습니다. 행이나 열 수가 달라지면 줄을 다시 나누고
+   선택을 해제합니다. 확대·축소한 양과 대기 중인 입력, 한글 조합, PTY는 유지합니다.
+3. 성공하면 관련 영역을 다시 그리고 이전 테마를 쓰는 세션이 없는지 확인한
+   뒤 해제합니다. 실패하면 기존 화면을 유지하므로 `jterm.release_appearance(window, &next)`로
+   새 테마를 해제할 수 있습니다. 일괄 변경 중 일부 자식 프로세스가 이미
+   크기 변경 신호를 받았을 수 있습니다. 이 경우 jterm은 앞서 바꾼 PTY 크기를
+   복구하려고 시도합니다.
+
+준비가 끝나면 파일을 읽던 아레나를 해제해도 됩니다. 마지막 세션이 닫히거나
+다른 테마로 바뀐 뒤 창을 닫기 전에 `jterm.release_appearance(window, &look)`로
+각 테마의 자원을 한 번씩 해제하세요. 구조체를 복사해도 배경 이미지의 소유권이
+늘어나지 않습니다.

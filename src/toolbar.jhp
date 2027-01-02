@@ -1,0 +1,335 @@
+// Optional standalone chrome. The PTY and mouse coordinates always use
+// the remaining content rectangle. Embedded hosts provide their own bar.
+import gui as ui
+import gui.icons as icons
+import gui.theme as th
+import gui.widgets as widgets
+import "../mod.jhp" as term
+import "appearance.jhp" as look
+import "grid.jhp" as grid
+import "view.jhp" as view
+import std.arena as mem
+import std.bytes { equal }
+import std.string { to_c }
+
+pub struct Bar {
+    config: look.Toolbar, title: *u8, private strip: ui.Rect, private controls: ui.Controls
+    private targets: [8]ui.Rect, private down: bool, private over: bool, private search: bool
+    private motion: [8]widgets.Tween, private changed: bool, private moving: bool
+    private heading: ui.Label, private scale: ui.Label, private pixels: i64, private tooltip: ui.Label
+    private notice: ui.Label, private message: *u8, private until: i64, private failed: bool
+}
+
+pub fn release(bar: *Bar) {
+    ui.release(&bar.heading)
+    ui.release(&bar.scale)
+    ui.release(&bar.tooltip)
+    ui.release(&bar.notice)
+}
+
+pub fn setup(b: *Bar, cfg: look.Toolbar, title: *u8) {
+    release(b)
+    *b = zeroed(Bar)
+    b.config = cfg
+    b.title = title
+    b.changed = true
+}
+
+fn vertical(edge: look.Edge) -> bool {
+    edge == look.West || edge == look.East
+}
+
+pub fn width(card: *term.Appearance) -> i64 {
+    if vertical(card.toolbar.edge) { card.toolbar.size } else { 0 }
+}
+
+pub fn height(card: *term.Appearance) -> i64 {
+    let edge = card.toolbar.edge
+    if edge == look.Top || edge == look.Bottom { card.toolbar.size } else { 0 }
+}
+
+pub fn content(w: *ui.Window, card: *term.Appearance) -> ui.Rect {
+    let dx = width(card)
+    let dy = height(card)
+    if w.height < dy + 64 || w.width < dx + 124 { return ui.rect(0, 0, w.width, w.height) }
+    let x = if card.toolbar.edge == look.West { dx } else { 0 }
+    let y = if card.toolbar.edge == look.Top { dy } else { 0 }
+    ui.rect(x, y, w.width - dx, w.height - dy)
+}
+
+pub fn notify(b: *Bar, t: *term.Terminal, now: i64, message: *u8, failed: bool) {
+    b.message = message
+    b.until = now + (if failed { 2600 } else { 1100 })
+    b.failed = failed
+    t.dirty = true
+    view.invalidate(&t.view)
+}
+
+pub type Response = Ignored | Used | Activate(look.Tool)
+
+pub fn input(b: *Bar, t: *term.Terminal, e: ui.Event) -> Response {
+    if b.strip.height == 0 || b.strip.width == 0 { return Ignored }
+    let was_over = b.over
+    var start = false
+    var end = false
+    var pass = false
+    match e {
+        ui.Motion(x, y) => { b.over = ui.contains(b.strip, x, y) }
+        ui.Click(x, y) => { b.over = ui.contains(b.strip, x, y); start = b.over }
+        ui.Release(x, y) => { b.over = ui.contains(b.strip, x, y); end = b.down }
+        ui.Leave => { b.over = false; pass = true }
+        ui.Focus(gained) => {
+            if !gained { b.over = false; b.down = false }
+            pass = true
+        }
+        ui.MouseButton(_, _, x, y) => {
+            return if ui.contains(b.strip, x, y) && t.pressed == 0 { Used } else { Ignored }
+        }
+        ui.Scroll(_, _) => { return if b.over { Used } else { Ignored } }
+        _ => { return Ignored }
+    }
+    // Finish a drag that began over the PTY even if it crosses the bar.
+    if !pass && !b.down && (t.pressed != 0 || view.dragging(&t.view)) { return Ignored }
+    if b.over && !was_over { view.scroll_pointer(&t.view, &t.grid, ui.Leave, false, &t.dirty) }
+    let hover = b.controls.hover
+    let press = b.controls.pressed
+    let action = ui.input(&b.controls, &b.targets[0], b.targets.len, e)
+    if b.controls.hover != hover || b.controls.pressed != press {
+        b.changed = true
+        t.dirty = true
+    }
+    if pass { return Ignored }
+    if start {
+        b.down = true
+        if b.controls.pressed == 0 && ui.begin_move(t.window) { b.down = false }
+    }
+    if end {
+        b.down = false
+        if action >= 0 && action < b.config.items.len { return Activate(b.config.items[action]) }
+        return Used
+    }
+    if b.over || b.down { Used } else { Ignored }
+}
+
+fn schedule(v: *view.View, due: i64) {
+    if v.deadline == 0 || v.deadline > due { v.deadline = due }
+}
+
+fn label(w: *ui.Window, l: *ui.Label, face: *ui.Face, pixels: i64, text: *u8, room: ui.Rect, ink: i64) -> bool {
+    if room.width <= 0 || room.height <= 0 { return true }
+    if l.source == null || l.face != face || l.size != pixels || !equal(l.source, text) {
+        if !ui.prepare(w, l, face, pixels, text) { return ui.atlas_full(w) }
+    } else if !ui.measure(w, l) { return ui.atlas_full(w) }
+    let x = room.x + grid.clamp((room.width - l.width) / 2, 0, room.width)
+    if !ui.clip(w, room) { return false }
+    let ok = ui.text(w, l, x, room.y + (room.height - l.height) / 2, ink)
+    ui.unclip(w) && (ok || ui.atlas_full(w))
+}
+
+fn symbol(tool: look.Tool, light: bool) -> icons.Icon {
+    match tool {
+        look.Find => icons.Search
+        look.ZoomIn => icons.Add
+        look.ZoomOut => icons.Minus
+        look.Reload => icons.Refresh
+        look.Palette => if light { icons.Moon } else { icons.Sun }
+        _ => icons.Terminal
+    }
+}
+
+fn hint(tool: look.Tool) -> *u8 {
+    match tool {
+        look.Find => "Find  ·  Ctrl+Shift+F"
+        look.ZoomIn => "Zoom in  ·  Ctrl++"
+        look.ZoomOut => "Zoom out  ·  Ctrl+−"
+        look.Scale => "Reset zoom  ·  Ctrl+0"
+        look.Reload => "Reload theme  ·  Ctrl+Shift+R"
+        look.Palette => "Cycle themes  ·  Ctrl+Shift+P"
+        _ => ""
+    }
+}
+
+struct Sizing { button: i64, gap: i64, title: i64, space: i64, extra: i64 }
+
+// Reserve a usable hit target per action before allocating title and spacer.
+// In a side strip both the title and the zoom readout occupy a single slot.
+fn measure(b: *Bar, room: ui.Rect, caption: i64) -> Sizing {
+    var buttons = 0
+    var extra = 0
+    var title = false
+    let side = vertical(b.config.edge)
+    let n = b.config.count
+    if n <= 0 || n > b.config.items.len { return zeroed(Sizing) }
+    for tool in b.config.items[..n] {
+        if tool == look.Title { title = true }
+        else if tool != look.Spacer { buttons += 1 }
+        if tool == look.Scale && !side { extra = 22 }
+    }
+    let span = (if side { room.height } else { room.width }) - 16
+    let max = (if side { room.width } else { room.height }) - 14
+    if max <= 0 || span <= 0 { return zeroed(Sizing) }
+    let spare = span - 18 * buttons - extra
+    let gap = if n == 1 { 0 } else { grid.clamp(spare / (n - 1), 0, b.config.gap) }
+    if spare < 0 { extra = 0 }
+    let free = span - (n - 1)*gap - extra
+    let button = if buttons == 0 { max } else { grid.clamp(free / buttons, 0, max) }
+    let available = free - button * buttons
+    let minimum = if side { button } else { 44 }
+    let limit = if side { button } else { caption + 52 }
+    let heading = if title && available >= minimum { grid.clamp(available, 0, limit) } else { 0 }
+    Sizing { button, gap, title: heading, space: available - heading, extra }
+}
+
+fn hover_label(b: *Bar, w: *ui.Window, style: th.Theme, face: *ui.Face, box: ui.Rect) -> bool {
+    let i = b.controls.hover - 1
+    if i < 0 || i >= b.config.items.len || box.width < 245 { return true }
+    label(w, &b.tooltip, face, grid.clamp(style.font_size - 2, 11, 16), hint(b.config.items[i]), box, style.muted)
+}
+
+fn title(b: *Bar, w: *ui.Window, style: th.Theme, face: *ui.Face, box: ui.Rect) -> bool {
+    if box.width <= 0 || box.height <= 0 { return true }
+    let part = th.part(w, "jterm.title", box, style, 0)
+    if !part.ok { return false }
+    let cap = part.content
+    let icon = if part.ink >= 0 { part.ink } else { style.accent }
+    if vertical(b.config.edge) || cap.width < 40 { return icons.draw(w, icons.Terminal, cap, icon) }
+    let glyph = ui.rect(cap.x + 6, cap.y, 28, cap.height)
+    if !icons.draw(w, icons.Terminal, glyph, icon) { return false }
+    if cap.width < 62 { return true }
+    let text = ui.rect(cap.x + 32, cap.y, cap.width - 44, cap.height)
+    label(w, &b.heading, face, b.heading.size, b.title, text, if part.ink >= 0 { part.ink } else { style.text })
+}
+
+fn key(b: *Bar, t: *term.Terminal, i: i64, box: ui.Rect, face: *ui.Face, search: bool, now: i64) -> bool {
+    if i < 0 || i >= b.motion.len || i >= b.config.items.len || i >= b.targets.len { return false }
+    b.targets[i] = box
+    let tool = b.config.items[i]
+    let w = t.window
+    let v = &t.view
+    let style = v.visual.style
+    let over = ui.hovered(&b.controls, i)
+    let pressed = ui.pressed(&b.controls, i)
+    let active = search && tool == look.Find
+    let fill = if active { style.accent } else if pressed { style.selected } else if over { style.hover } else { style.raised }
+    let flags = (if active { th.SELECTED } else { 0 }) | (if pressed { th.PRESSED } else { 0 }) | (if over { th.HOVER } else { 0 })
+    let part = th.part(w, "jterm.tool", box, style, flags)
+    if !part.ok { return false }
+    let ink = if part.ink >= 0 { part.ink } else if active { style.on_accent } else if over { style.accent } else { style.text }
+    let tween = &b.motion[i]
+    let target = if pressed { 1000 } else { 0 }
+    if tween.to != target {
+        let duration = if pressed { style.motion_ms / 4 } else { style.motion_ms }
+        widgets.retarget(tween, target, now, duration, style.curve)
+    }
+    if !part.styled && style.depth > 0 && widgets.animating(tween, now) {
+        b.moving = true
+        schedule(v, now + 16)
+    }
+    let travel = widgets.sample(tween, now)
+    if !part.styled && !th.draw_plate(w, box, style, fill, travel) { return false }
+    let cap = if part.styled { part.content } else { th.key_face(box, style, travel) }
+    if tool == look.Scale {
+        let pixels = v.regular.pixels
+        if b.scale.source == null || pixels != b.pixels || b.scale.face != face {
+            let a = mem.arena()
+            defer mem.release(a)
+            let text = if vertical(b.config.edge) { format(a, f"{pixels}") } else { format(a, f"{pixels} px") }
+            if !ui.prepare(w, &b.scale, face, grid.clamp(style.font_size - 2, 10, 15), to_c(a, text)) { return ui.atlas_full(w) }
+            b.pixels = pixels
+            b.changed = true
+        }
+        return label(w, &b.scale, face, b.scale.size, b.scale.source, cap, ink)
+    }
+    icons.draw(w, symbol(tool, t.grid.colors.light), cap, ink)
+}
+
+fn toolbar(b: *Bar, t: *term.Terminal, face: *ui.Face, search: bool, now: i64) -> bool {
+    let n = b.config.count
+    if n <= 0 || n > b.config.items.len { return false }
+    let w = t.window
+    let style = t.view.visual.style
+    let strip = b.strip
+    let side = vertical(b.config.edge)
+    let panel = th.part(w, "jterm.toolbar", strip, style, 0)
+    if !panel.ok { return false }
+    if !panel.styled {
+        if !th.paint_fill(w, strip, 0, style, style.surface) { return false }
+        let edge = if side {
+            let x = if b.config.edge == look.West { strip.width - 1 } else { strip.x }
+            ui.rect(x, 0, 1, strip.height)
+        } else {
+            let y = if b.config.edge == look.Top { strip.height - 1 } else { strip.y }
+            ui.rect(0, y, strip.width, 1)
+        }
+        if !ui.fill(w, edge, style.edge) { return false }
+    }
+    if b.heading.source == null || b.heading.face != face {
+        if !ui.prepare(w, &b.heading, face, grid.clamp(style.font_size, 10, 20), b.title) { return ui.atlas_full(w) }
+    } else if !ui.measure(w, &b.heading) { return ui.atlas_full(w) }
+    let room = panel.content
+    let sizes = measure(b, room, grid.clamp(b.heading.width, 32, 240))
+    if sizes.button <= 0 { return true }
+    var along = 8
+    let cross = ((if side { room.width } else { room.height }) - sizes.button) / 2
+    for i, tool in b.config.items[..n] {
+        let length = if tool == look.Title { sizes.title } else if tool == look.Spacer { sizes.space }
+            else if tool == look.Scale { sizes.button + sizes.extra } else { sizes.button }
+        let box = if side { ui.rect(room.x + cross, room.y + along, sizes.button, length) }
+            else { ui.rect(room.x + along, room.y + cross, length, sizes.button) }
+        if tool == look.Title {
+            if !title(b, w, style, face, box) { return false }
+        } else if tool == look.Spacer {
+            if !hover_label(b, w, style, face, box) { return false }
+        } else if !key(b, t, i, box, face, search, now) { return false }
+        along += length + sizes.gap
+    }
+    true
+}
+
+pub fn paint(b: *Bar, t: *term.Terminal, entries: **u8, search: bool, now: i64) -> bool {
+    let w = t.window
+    let v = &t.view
+    let area = v.area
+    let strip = if vertical(b.config.edge) {
+        ui.rect(if b.config.edge == look.West { 0 } else { area.width }, 0, w.width - area.width, w.height)
+    } else {
+        ui.rect(0, if b.config.edge == look.Top { 0 } else { area.height }, w.width, w.height - area.height)
+    }
+    let visible = strip.width > 0 && strip.height > 0
+    if b.strip != strip {
+        b.strip = strip
+        b.controls = zeroed(ui.Controls)
+        b.targets = zeroed([8]ui.Rect)
+        b.down = false
+        b.over = false
+        b.changed = true
+    }
+    if !visible && b.message == null { return true }
+    var face = v.visual.face
+    if face == null { face = ui.interface_font(w, entries, true) }
+    if face == null { face = v.bold.face }
+    if visible {
+        if b.search != search { b.changed = true; b.search = search }
+        let moving = b.moving
+        b.moving = false
+        if !toolbar(b, t, face, search, now) { return false }
+        // Keep cursor-only redraws small even when the toolbar is visible.
+        if w.partial && (moving || b.moving || b.changed) && !ui.damage(w, strip) { return false }
+        b.changed = false
+    }
+    if b.message != null {
+        let width = grid.clamp(area.width - 12, 0, 284)
+        let y = if search && !v.visual.search_top { area.y + 12 } else { area.y + area.height - 54 }
+        let box = ui.rect(area.x + (area.width - width)/2, y, width, 42)
+        if now >= b.until {
+            b.message = null
+            return !w.partial || ui.damage(w, box)
+        }
+        schedule(v, b.until)
+        let style = v.visual.style
+        let cap = th.key_content(box, style, false)
+        if !th.card(w, box, style) ||
+           !label(w, &b.notice, face, 14, b.message, cap, if b.failed { v.visual.red } else { style.text }) { return false }
+    }
+    true
+}

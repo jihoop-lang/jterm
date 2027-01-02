@@ -5,7 +5,7 @@ import "src/grid.jhp" as grid
 import "src/pty.jhp" as pty
 import "src/keys.jhp" as keys
 import "src/view.jhp" as view
-pub import "src/view.jhp" { Fonts, font_family }
+pub import "src/appearance.jhp" { Fonts, font_family, Appearance, prepare_appearance, check_appearance, check_assets, release_appearance }
 import std.arena as mem
 import std.bytes { copy_bytes }
 import std.env
@@ -31,18 +31,21 @@ pub struct Terminal {
 
 struct Dimensions { cols: i64, rows: i64 }
 
-fn dimensions(v: *view.View, area: ui.Rect) -> Dimensions {
+fn dimensions(v: *view.View) -> Dimensions {
     let cw = v.cw
     let ch = v.ch
     if cw <= 0 || ch <= 0 { return zeroed(Dimensions) }
-    Dimensions { cols: (area.width - view.PAD_X * 2) / cw, rows: (area.height - view.PAD_Y * 2) / ch }
+    Dimensions {
+        cols: grid.clamp((v.area.width - view.pad_x(v) * 2) / cw, 2, grid.WIDTH),
+        rows: grid.clamp((v.area.height - view.pad_y(v) * 2) / ch, 1, grid.HEIGHT),
+    }
 }
 
 pub fn resize(app: *Terminal, area: ui.Rect) -> bool {
     app.view.area = area
     let g = &app.grid
     let v = &app.view
-    let size = dimensions(v, area)
+    let size = dimensions(v)
     app.dirty = true
     if size.cols == g.cols && size.rows == g.rows && g.cw == v.cw && g.ch == v.ch { return true }
     g.cw = v.cw
@@ -226,8 +229,13 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
     }
     if view.scroll_pointer(v, g, e, app.pressed == 0 && !reporting(app), &app.dirty) { return true }
     match e {
-        ui.Stroke(code, mods) => { return key(app, code, mods) }
+        ui.Stroke(code, mods) => {
+            view.wake_cursor(v)
+            if v.visual.blink_ms > 0 { app.dirty = true }
+            return key(app, code, mods)
+        }
         ui.Commit(data, bytes) => {
+            view.wake_cursor(v)
             if app.ended { return true }
             scroll(app, -g.page.offset)
             view.clear_selection(v)
@@ -291,6 +299,14 @@ fn handle(app: *Terminal, e: ui.Event) -> bool {
     true
 }
 
+fn queue_replies(app: *Terminal) {
+    let g = &app.grid
+    if g.reply.len > 0 {
+        if app.queue.len + app.after_paste.len + g.reply.len <= LIMIT { mem.append(app.queue, g.reply.data, g.reply.len) }
+        g.reply.len = 0
+    }
+}
+
 // Limit the amount consumed per turn so sustained output cannot starve
 // keyboard or resize events. A short write stays queued for POLLOUT.
 fn drain(app: *Terminal) -> i64 {
@@ -311,10 +327,7 @@ fn drain(app: *Terminal) -> i64 {
     }
     if alt != g.alternate { cancel_paste(app); view.clear_selection(&app.view); }
     else { view.shift_selection(&app.view, g, g.page.scrolls - before) }
-    if g.reply.len > 0 {
-        if app.queue.len + app.after_paste.len + g.reply.len <= LIMIT { mem.append(app.queue, g.reply.data, g.reply.len) }
-        g.reply.len = 0
-    }
+    queue_replies(app)
     if total == 16384 { 2 } else { status }
 }
 
@@ -353,6 +366,20 @@ pub fn open(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
 // the regular face, with bold italic falling back to bold.
 pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
                        family: Fonts, args: **u8, entries: **u8) -> i64 {
+    start(app, w, a, area, family, null, args, entries)
+}
+
+// An appearance borrows window-owned fonts and the host's background
+// texture. Start with the final cell size so the first PTY report is exact.
+pub fn open_styled(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
+                   look: *Appearance, args: **u8, entries: **u8) -> i64 {
+    if look == null || look.fonts.regular.face == null ||
+       (look.visual.image.width > 0 && !ui.valid_image(w, look.visual.image)) { return 1 }
+    start(app, w, a, area, look.fonts, look, args, entries)
+}
+
+fn start(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Rect,
+         family: Fonts, look: *Appearance, args: **u8, entries: **u8) -> i64 {
     let font = family.regular
     if app.window != null || w == null || a == null || args == null || args[0] == null ||
        entries == null || font.pixels < 9 || font.pixels > 48 { return 1 }
@@ -360,6 +387,7 @@ pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Re
     if font.face == null {
         if !view.fonts(w, v, a, entries, font.pixels) { return 1 }
     } else { view.use_fonts(v, a, family) }
+    if look != null { v.visual = look.visual }
     app.size = font.pixels
     app.queue = mem.buffer(a)
     app.after_paste.arena = a
@@ -367,8 +395,9 @@ pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Re
     app.data = mem.alloc(a, 16384)
     v.area = area
     let g = &app.grid
-    let size = dimensions(v, area)
+    let size = dimensions(v)
     grid.init(g, a, size.cols, size.rows)
+    if look != null { grid.set_palette(g, look.colors) }
     g.cw = v.cw
     g.ch = v.ch
     if !pty.start(&app.session, args, entries, g.cols, g.rows) { return 1 }
@@ -381,6 +410,69 @@ pub fn open_with_fonts(app: *Terminal, w: *ui.Window, a: *mem.Arena, area: ui.Re
     app.window = w
     app.dirty = true
     0
+}
+
+fn candidate(app: *Terminal, area: ui.Rect, look: *Appearance) -> view.View {
+    var next = app.view
+    next.area = area
+    let zoom = if app.size == 0 { 0 } else { app.view.regular.pixels - app.size }
+    view.restyle(&next, look, grid.clamp(look.fonts.regular.pixels + zoom, 9, 48))
+    next
+}
+
+fn change_size(app: *Terminal, area: ui.Rect, look: *Appearance, restore: bool) -> bool {
+    if app.ended { return true }
+    var next = candidate(app, area, look)
+    let size = dimensions(&next)
+    let g = &app.grid
+    if size.cols == g.cols && size.rows == g.rows && next.cw == g.cw && next.ch == g.ch { return true }
+    if restore { return pty.resize_pixels(app.session.fd, g.cols, g.rows, g.cols*g.cw, g.rows*g.ch) }
+    pty.resize_pixels(app.session.fd, size.cols, size.rows, size.cols*next.cw, size.rows*next.ch)
+}
+
+// Commit all borrowed resources and reflow only after every PTY has
+// accepted its new size. On failure no grid refers to the candidate.
+// PTY signals already delivered to child processes cannot be recalled.
+pub fn apply_many(apps: []*Terminal, areas: []ui.Rect, look: *Appearance) -> bool {
+    if apps.len != areas.len || look == null || look.fonts.regular.face == null ||
+       look.fonts.regular.pixels < 9 || look.fonts.regular.pixels > 48 { return false }
+    for i, app in apps {
+        if app == null || app.window == null || app.window != apps[0].window ||
+           (look.visual.image.width > 0 && !ui.valid_image(app.window, look.visual.image)) { return false }
+        for old in apps[..i] { if old == app { return false } }
+    }
+    for i, app in apps {
+        if !change_size(app, areas[i], look, false) {
+            for j, old in apps[..i] { change_size(old, areas[j], look, true) }
+            return false
+        }
+    }
+    for i, app in apps {
+        var next = candidate(app, areas[i], look)
+        let target = dimensions(&next)
+        let g = &app.grid
+        if target.cols != g.cols || target.rows != g.rows {
+            view.clear_selection(&next)
+            grid.resize(g, target.cols, target.rows)
+        }
+        grid.set_palette(g, look.colors)
+        if !app.ended { queue_replies(app) }
+        g.cw = next.cw
+        g.ch = next.ch
+        view.invalidate(&next)
+        app.view = next
+        app.size = look.fonts.regular.pixels
+        app.dirty = true
+    }
+    true
+}
+
+pub fn apply_in_area(app: *Terminal, area: ui.Rect, look: *Appearance) -> bool {
+    apply_many([app], [area], look)
+}
+
+pub fn apply_appearance(app: *Terminal, look: *Appearance) -> bool {
+    apply_in_area(app, app.view.area, look)
 }
 
 fn finish(app: *Terminal) {

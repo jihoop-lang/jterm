@@ -492,3 +492,25 @@ pub fn test_exit(ctx: *Context) {
     expect_equal(way.wait_for(app, 3000), 23)
     way.close(d)
 }
+
+// Deliver opt-in palette notifications without waiting for child output.
+pub fn test_theme_notifications(ctx: *Context) {
+    let d = session(ctx)
+    let reader: str = `set -e
+stty raw -echo
+printf '\033[?2031h\033[44m  '
+dd bs=1 count=9 status=none of=reports
+printf '\033[?2031l\033[42m  '
+dd bs=1 count=1 status=none of=key`
+    let w = term.open(d, ["sh", "-c", reader])
+    way.wait_pixels(w, fn img => px.at(img, 988, 14, 12) == design.BLUE)
+    way.key(w, "Ctrl+Shift+p")
+    term.wait_file("reports", "\x1b[?997;2n")
+    way.wait_pixels(w, fn img => px.at(img, 988, 34, 12) == design.LIGHT_GREEN)
+    way.key(w, "Ctrl+Shift+r")
+    way.wait_pixels(w, fn img => px.at(img, 988, 34, 12) == design.GREEN)
+    way.key(w, "x")
+    expect_equal(way.wait(w.app), 0)
+    expect_equal(read(ctx, "key"), "x")
+    way.close(d)
+}

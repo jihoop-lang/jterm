@@ -35,6 +35,7 @@ Try `jterm --imgcat hello.png` inside jterm. [Inline images →](images.md)
 
 ## Resources
 
+- [Customize jterm](themes.md) Change the toolbar, search layout, fonts and background in a running session.
 - [Session settings](session.md) Choose a command, font and rendering path.
 - [Troubleshooting](troubleshooting.md) Diagnose a closing window or a missing input method.
 - [tui](https://jihoop-lang.github.io/tui/) Build an app that draws on the terminal grid.

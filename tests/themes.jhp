@@ -1,0 +1,107 @@
+import gui.theme as th
+import "../src/appearance.jhp" as look
+import "../src/grid.jhp" as grid
+import "../mod.jhp" as term
+import std.task { Context }
+import std.testing { expect, expect_equal }
+import std.text { join }
+
+// Iris preserves existing dimensions, ANSI slots and edge-to-edge Find.
+pub fn test_defaults(ctx: *Context) {
+    var c = zeroed(look.Config)
+    var p = th.iris()
+    expect_equal(look.configure(ctx.mem, &p, true, &c), "")
+    expect(c.look.colors == grid.iris_palette())
+    expect_equal(c.pixels, 17)
+    let v = &c.look.visual
+    expect(v.pad_x == 14 && v.pad_y == 12 && v.cursor == 0 && v.blink_ms == 0)
+    expect(v.rail == look.Right && v.rail_auto && !v.search_top && !v.floating)
+    expect(v.border == look.Bare && c.look.toolbar.edge == look.Hidden)
+    // A common base only changes the palette and shared widget defaults.
+    p = th.light()
+    expect_equal(look.configure(ctx.mem, &p, true, &c), "")
+    expect(c.look.colors.light && v.pad_x == 14 && v.pad_y == 12 && v.cursor == 0)
+    expect(v.rail == look.Right && v.rail_width == 12 && v.rail_auto)
+    expect(!v.search_top && !v.floating && !v.command && v.border == look.Bare)
+    expect(c.look.toolbar.edge == look.Hidden && c.look.toolbar.size == 48 && c.look.toolbar.gap == 8)
+    expect_equal(c.look.toolbar.count, 8)
+}
+
+// An editor can reuse its profile without reading any jterm-specific
+// instructions. A separate jterm profile enables the same options as the CLI.
+pub fn test_overrides(ctx: *Context) {
+    let raw: str = `{
+      "base": "light",
+      "controls": {"underline":true, "flat_panels":true},
+      "colors": {"text":"#345", "background":"#faede9"},
+      "mono_font":"my.ttf",
+      "apps": {
+        "jem": {"foreign":42},
+        "jterm": {
+          "font_size": 23, "padding_x": 0, "padding_y": 128,
+          "cursor": "outline", "blink_ms": 600, "cursor_color": "#596",
+          "ansi": ["#000","#111","#222","#333","#444","#555","#666","#777",
+                   "#888","#999","#aaa","#bbb","#ccc","#ddd","#eee","#fff"],
+          "scrollbar": "left", "scrollbar_auto_hide": false, "scrollbar_width": 17,
+          "search": "bottom-left", "search_style":"command", "frame":"line",
+          "toolbar": "right", "toolbar_size": 40, "toolbar_gap": 0,
+          "toolbar_items": ["reload", "space", "title", "palette"],
+          "opacity": 75, "image_opacity": 48, "background_image": "lake.png"
+        }
+      }
+    }`
+    var p = zeroed(th.Profile)
+    var c = zeroed(look.Config)
+    expect_equal(th.parse(ctx.mem, raw, "jterm", "/themes/test", &p), "")
+    expect_equal(term.check_appearance(ctx.mem, &p), "")
+    expect_equal(look.configure(ctx.mem, &p, true, &c), "")
+    let v = &c.look.visual
+    expect_equal(c.pixels, 23)
+    expect_equal(c.image, "/themes/test/lake.png")
+    expect_equal(c.profile.mono_font, "/themes/test/my.ttf")
+    expect(v.pad_x == 0 && v.pad_y == 128 && v.cursor == 7 && v.blink_ms == 600)
+    expect(v.rail == look.Left && !v.rail_auto && v.rail_width == 17)
+    expect(v.opacity == 75 && v.image_opacity == 48 && v.border == look.Line)
+    expect(!v.search_top && v.floating && v.align == -1 && v.command)
+    expect(c.look.toolbar.edge == look.East && c.look.toolbar.count == 4)
+    expect(c.look.toolbar.size == 40 && c.look.toolbar.gap == 0)
+    expect(c.look.toolbar.items[0] == look.Reload && c.look.toolbar.items[3] == look.Palette)
+    expect_equal(c.look.colors.text, 0x334455)
+    expect_equal(c.look.colors.background, 0xfaede9)
+    expect_equal(c.look.colors.cursor, 0x559966)
+    for i in 0..16 { expect_equal(c.look.colors.ansi[i], 0x111111*i) }
+    expect_equal(look.configure(ctx.mem, &p, false, &c), "")
+    expect(v.style.controls.underline && v.style.controls.flat_panels)
+    expect(v.pad_x == 14 && v.cursor == 0 && v.opacity == 100 && !v.command)
+    expect(c.look.toolbar.edge == look.Hidden && !v.floating && v.rail == look.Right)
+    expect_equal(c.image, "")
+    expect_equal(c.look.colors.background, 0xfaede9)
+}
+
+// Reject misspellings and values of the wrong type without touching the
+// last accepted configuration. A bad background path never reaches a loader.
+pub fn test_invalid(ctx: *Context) {
+    var p = th.light()
+    var c = zeroed(look.Config)
+    expect_equal(look.configure(ctx.mem, &p, true, &c), "")
+    let old = c
+    for options in [
+        `"font_size":8`, `"font_size":49`, `"font_size":18.5`, `"font_size":"16"`,
+        `"padding_x":129`, `"padding_y":-1`, `"padding_x":1,"padding_x":2`,
+        `"blink_ms":99`, `"blink_ms":true`, `"blink_ms":5001`, `"cursor":"pipe"`,
+        `"cursor_color":"red"`, `"ansi":["#ff0000"]`, `"scrollbar":true`,
+        `"scrollbar_auto_hide":0`, `"scrollbar_width":1`, `"scrollbar_width":33`,
+        `"search":"center"`, `"frame":"heavy"`, `"toolbar":false`, `"toolbar_items":[]`,
+        `"toolbar_size":31`, `"toolbar_size":97`, `"toolbar_gap":-1`, `"toolbar_gap":25`,
+        `"toolbar_gap":false`, `"toolbar":"center"`, `"search_style":"invalid"`,
+        `"toolbar_items":["zoom_in","zoom_in"]`, `"toolbar_items":["bad"]`,
+        `"opacity":101`, `"image_opacity":false`, `"background_image":""`,
+        `"background_image":"bad\nname"`, `"unknown":true`
+    ] {
+        let raw = join(ctx.mem, [`{"apps":{"jterm":{`, options, "}}}"], "")
+        expect_equal(th.parse(ctx.mem, raw, "jterm", "", &p), "")
+        expect(term.check_appearance(ctx.mem, &p).len > 0)
+        expect(look.configure(ctx.mem, &p, true, &c).len > 0)
+        expect(c.look == old.look && c.pixels == old.pixels)
+    }
+}

@@ -46,7 +46,7 @@ pub fn desktop(ctx: *Context) {
     set_env(ctx, "DBUS_SYSTEM_BUS_ADDRESS", format(ctx.mem, f"unix:path={tmp}/no-system-bus"))
     for key in ["IBUS_ADDRESS", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY",
         "JIHOOP_GUI_SYSTEM_EMOJI", "JIHOOP_GUI_EMOJI_FONT",
-        "JIHOOP_GUI_SHM", "JIHOOP_GUI_ASSETS", "JTERM_FONT", "BASH_ENV", "ENV", "TMUX", "TMUX_PANE"] {
+        "JIHOOP_GUI_SHM", "JIHOOP_GUI_ASSETS", "JTERM_THEME", "GUI_THEME", "JTERM_FONT", "BASH_ENV", "ENV", "TMUX", "TMUX_PANE"] {
         unset_env(ctx, key)
     }
     expect_equal(os_mkdir(to_c(ctx.mem, runtime)), 0)

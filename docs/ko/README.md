@@ -35,6 +35,7 @@ jterm 안에서 `jterm --imgcat hello.png`를 실행하세요. [이미지 출력
 
 ## 참고 자료
 
+- [jterm 꾸미기](themes.md) 도구 모음과 검색창, 글꼴, 배경을 설정하고 실행 중에 바꿉니다.
 - [세션 설정](session.md) 실행할 명령과 글꼴, 출력 방식을 선택합니다.
 - [문제 해결](troubleshooting.md) 바로 닫히는 창과 한글 전환 문제를 진단합니다.
 - [tui](https://jihoop-lang.github.io/tui/ko/) 터미널 셀에 그리는 앱을 만듭니다.

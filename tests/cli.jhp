@@ -1,6 +1,6 @@
 import "../testing/fixture.jhp" { exists, terminal }
 import "../project.jhp" as manifest
-import std.task { Context, set_env, unset_env }
+import std.task { Context, set_env, unset_env, write }
 import std.testing { expect, expect_command, AnyOutput, exact, includes }
 import std.text { repeat }
 
@@ -59,4 +59,32 @@ pub fn test_startup(ctx: *Context) {
     let path = format(ctx.mem, f"{ctx.tmp}/ran")
     expect_command(ctx, [bin, "-e", "touch", path], 1, AnyOutput, includes("could not open a Wayland window"))
     expect(!exists(ctx, path))
+}
+
+// Validate profile options before connecting to Wayland, even when a
+// broken automatic theme is present. Child argument forwarding is unchanged.
+pub fn test_themes(ctx: *Context) {
+    let bin = terminal(ctx)
+    unset_env(ctx, "WAYLAND_SOCKET")
+    set_env(ctx, "WAYLAND_DISPLAY", format(ctx.mem, f"{ctx.tmp}/missing"))
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.json")
+    write(ctx, path, `{"apps":{"jterm":{"cursor":"round"}}}`)
+    set_env(ctx, "JTERM_THEME", path)
+    for name in ["iris", "light"] {
+        expect_command(ctx, [bin, "--check-theme", name], 0, exact("jterm theme OK\n"), exact(""))
+    }
+    for option in ["--check-theme", "--theme"] {
+        expect_command(ctx, [bin, option], 2, exact(""), includes("Usage"))
+        expect_command(ctx, [bin, option, ""], 2, exact(""), includes("Usage"))
+        expect_command(ctx, [bin, option, path], 2, exact(""), includes("cursor"))
+    }
+    let missing = format(ctx.mem, f"{ctx.tmp}/missing.json")
+    write(ctx, missing, `{"apps":{"jterm":{"background_image":"missing.bmp"}}}`)
+    expect_command(ctx, [bin, "--check-theme", missing], 2, exact(""), includes("background_image"))
+    let invalid = format(ctx.mem, f"{ctx.tmp}/invalid.json")
+    write(ctx, invalid, `{"icons":{"Search":"missing.png"}}`)
+    expect_command(ctx, [bin, "--check-theme", invalid], 2, exact(""), includes("icons.Search"))
+    expect_command(ctx, [bin, "--check-theme", "iris", "-e", "false"], 2, exact(""), includes("Usage"))
+    expect_command(ctx, [bin, "--theme", "iris"], 1, exact(""), includes("Wayland"))
+    expect_command(ctx, [bin], 1, exact(""), includes("cursor"))
 }

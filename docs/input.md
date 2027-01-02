@@ -25,8 +25,10 @@ Both levels leave committed input method text and pasted text unchanged.
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
 | Select a word or logical line | Double-click or triple-click. Drag to extend by the same unit. |
 | Copy the selection or paste text | Ctrl+Shift+C or Ctrl+Shift+V. Shift+Insert also pastes. |
-| Read earlier output | Use the wheel, Shift+PageUp or Shift+PageDown. Move over the right margin to drag the scrollbar. |
+| Read earlier output | Use the wheel, Shift+PageUp or Shift+PageDown. Drag the scrollbar in the margin, by default on the right. |
 | Find text in a standalone window | Ctrl+Shift+F |
+| Switch between Iris and Iris Light in the standalone window | Ctrl+Shift+P |
+| Reload the configured theme | Ctrl+Shift+R |
 | Enlarge, shrink or reset the font | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
@@ -53,7 +55,7 @@ Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`
 and press **Enter** to select the newest match. Press **Enter** again to
 search backward or **Shift+Enter** to move forward. Both directions wrap.
 You can also use **Up** and **Down** or click the arrow buttons. The bar
-moves above the output if it would cover the match. **Ctrl+Shift+C**
+switches edges if it would cover the match. **Ctrl+Shift+C**
 copies the match. **Escape** or the close button leaves the text selected.
 
 Search uses the current screen and scrollback. It matches whole characters
@@ -141,7 +143,11 @@ The terminal palette affects the first 16 ANSI colors.
 The remaining indexed colors and explicit RGB sequences keep their values.
 
 Programs can check the theme before choosing colors. The query
-`CSI ? 996 n` returns `CSI ? 997 ; 1 n` for the dark theme. OSC 10, 11
+`CSI ? 996 n` returns `CSI ? 997 ; 1 n` for dark or `CSI ? 997 ; 2 n` for
+light. A program can opt into [palette notifications](https://contour-terminal.org/vt-extensions/color-palette-update-notifications/)
+with `CSI ? 2031 h` and turn them off with `CSI ? 2031 l`. A palette change
+sends the same report even if the light or dark mode stays the same.
+Reloading unchanged colors sends nothing. OSC 10, 11
 and 12 report the default text, background and cursor colors even when
 an application has set different colors for the current text.
 

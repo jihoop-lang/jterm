@@ -1,4 +1,4 @@
-# jterm 0.8.0
+# jterm 0.9.0
 
 [Manual](https://jihoop-lang.github.io/jterm/) · [Korean](README.ko.md) · [Source](src/main.jhp) · [Tests](tests/main.jhp) · [CI](ci.jhp)
 
@@ -7,12 +7,12 @@ one shell or program on its own pseudo-terminal (PTY). The `gui` library
 handles Wayland and Vulkan. `tui` supplies character boundaries and
 column widths.
 
-**In 0.8.0** the terminal reflows wrapped output on resize and keeps
-pasted text ahead of the next keystroke. Full-screen applications can
-request mouse reports, modified keys and synchronized screen updates.
+**In 0.9.0**, [theme settings](docs/themes.md) control the toolbar edge and
+button order, search interface and scrollbar. Press **Ctrl+Shift+R** to
+reload the settings while your shell keeps running.
 
 Double-click a word or triple-click a wrapped line to select
-it. Drag the scrollbar at the right edge to revisit earlier output.
+it. Drag the scrollbar in the margin to revisit earlier output.
 Press **Ctrl+Shift+F** to [find text](#find-earlier-output) and use the
 arrow buttons or keys to move between matches.
 
@@ -106,6 +106,17 @@ If you move the binary,
 set `JIHOOP_GUI_ASSETS` to the absolute path of the assets. From the
 jterm checkout, use `export JIHOOP_GUI_ASSETS="$(jihoop path gui)/assets"`.
 
+## Customize jterm
+
+Use `--theme NAME|PATH` to select a profile and `--check-theme NAME|PATH` to
+validate it without a display. **Ctrl+Shift+P** switches between Iris and Iris Light.
+**Ctrl+Shift+R** reloads your configuration while keeping the shell running.
+An invalid edit leaves the current settings in place.
+
+See [theme settings](docs/themes.md) for toolbar placement, Find, scrollbars,
+component layers, fonts, backgrounds, the cursor and ANSI colors. Embedded
+terminals can use the [appearance API](docs/embed.md).
+
 ## Input
 
 Switch languages with the shortcut configured in Fcitx 5 or IBus.
@@ -129,8 +140,10 @@ Both levels leave committed input method text and pasted text unchanged.
 | Select text | Drag with the left button. Hold Shift if the app tracks the mouse. |
 | Select a word or logical line | Double-click or triple-click. Drag to extend by the same unit. |
 | Copy the selection or paste text | Ctrl+Shift+C or Ctrl+Shift+V. Shift+Insert also pastes. |
-| Read earlier output | Use the wheel, Shift+PageUp or Shift+PageDown. Move over the right margin to drag the scrollbar. |
+| Read earlier output | Use the wheel, Shift+PageUp or Shift+PageDown. Drag the scrollbar in the margin, by default on the right. |
 | Find text in the standalone window | Ctrl+Shift+F, then Up for older matches or Down for newer ones |
+| Switch between Iris and Iris Light in the standalone window | Ctrl+Shift+P |
+| Reload the configured theme | Ctrl+Shift+R |
 | Enlarge, shrink or reset the font | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
 | Interrupt a foreground command | Ctrl+C |
 | Move an undecorated Wayland window | Drag the top margin |
@@ -157,8 +170,8 @@ Run `echo ready` in your shell. Press **Ctrl+Shift+F**, type `ready`
 and press **Enter**. jterm selects the newest match. Press **Enter** again
 to look further back or **Shift+Enter** to move forward. The arrow buttons
 and the **Up** and **Down** keys do the same. Both directions wrap. The
-counter numbers matches from the oldest to the newest. The bar moves to
-the top if it would cover the match. **Ctrl+Shift+C** copies the selection.
+counter numbers matches from the oldest to the newest. The bar switches
+edges if it would cover the match. **Ctrl+Shift+C** copies the selection.
 **Escape** or the close button leaves the match selected.
 
 Type or paste a single line of up to 512 UTF-8 bytes. **Ctrl+U** clears the
@@ -222,7 +235,8 @@ The remaining indexed colors and explicit RGB sequences keep their values.
 
 Programs can query palette entries with OSC 4 and the default text,
 background and cursor colors with OSC 10, 11 and 12. The color scheme
-query `CSI ? 996 n` reports a dark theme. These queries are read-only.
+query `CSI ? 996 n` reports the active light or dark mode. Applications
+can [subscribe to palette updates](docs/input.md) with `CSI ? 2031 h`.
 
 ![ANSI syntax colors and a continuous box border in bat](examples/gallery.png)
 

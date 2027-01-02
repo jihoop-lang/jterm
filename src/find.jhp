@@ -1,7 +1,7 @@
 // The standalone window owns the shortcut and prompt. Embedded terminals
 // continue to receive their host's keyboard, clipboard and IME events.
 import gui as ui
-import gui.design as d
+import gui.theme as th
 import gui.icons as icons
 import gui.widgets as widgets
 import "../mod.jhp" as term
@@ -162,58 +162,104 @@ pub fn capture(p: *Prompt, t: *term.Terminal, e: ui.Event) -> bool {
     false
 }
 
-fn buttons(w: *ui.Window, p: *Prompt, bar: ui.Rect, size: i64) -> bool {
-    let symbols = [icons.Up, icons.Down, icons.Close]
-    let right = bar.x + bar.width - 8
-    let y = bar.y + (bar.height - size) / 2
-    let start = right - 3 * size - 10
-    if p.actions[0].x != start || p.actions[0].y != y { p.controls = zeroed(ui.Controls) }
-    for i in 0..3 {
-        let x = start + i * size + if i == 2 { 10 } else { 0 }
-        let box = ui.rect(x, y, size, size)
-        p.actions[i] = box
-        let hover = ui.hovered(&p.controls, i)
-        let fill = if ui.pressed(&p.controls, i) { d.SELECTION } else { d.HOVER }
-        if hover && !ui.rounded(w, box, 3, fill) { return false }
-        if !icons.draw(w, symbols[i], box, if hover { d.TEXT } else { d.SECONDARY }) { return false }
-    }
-    ui.fill(w, ui.rect(right - size - 5, y + (size - 16) / 2, 1, 16), d.RULE)
+fn legend(w: *ui.Window, face: *ui.Face, box: ui.Rect, text: *u8, ink: i64) -> bool {
+    if box.width <= 0 || box.height <= 0 { return true }
+    var label = zeroed(ui.Label)
+    defer ui.release(&label)
+    if !ui.prepare(w, &label, face, 13, text) { return ui.atlas_full(w) }
+    if !ui.clip(w, box) { return false }
+    let ok = ui.text(w, &label, box.x + (box.width-label.width)/2, box.y + (box.height-label.height)/2, ink)
+    ui.unclip(w) && ok
 }
 
-// Overlay one edge without resizing the PTY. A match at the live bottom
-// moves the prompt to the top, preserving the whole line for copying.
+fn buttons(w: *ui.Window, p: *Prompt, bar: ui.Rect, size: i64, style: th.Theme, command: bool) -> bool {
+    let symbols = [icons.Up, icons.Down, icons.Close]
+    let names: [3]*u8 = ["Up", "Down", "Esc"]
+    let right = bar.x + bar.width - 8
+    let width = if command { 42 } else { size }
+    let height = grid.clamp(size, 0, bar.height)
+    let y = bar.y + (bar.height - height) / 2
+    let start = right - 3 * width - 10
+    if p.actions[0] != ui.rect(start, y, width, height) { p.controls = zeroed(ui.Controls) }
+    for i in 0..3 {
+        let x = start + i * width + if i == 2 { 10 } else { 0 }
+        let box = ui.rect(x, y, width, height)
+        p.actions[i] = box
+        let hover = ui.hovered(&p.controls, i)
+        let pressed = ui.pressed(&p.controls, i)
+        let flags = (if pressed { th.PRESSED } else { 0 }) | (if hover { th.HOVER } else { 0 })
+        let part = th.part(w, "jterm.search_button", box, style, flags)
+        if !part.ok { return false }
+        let fill = if pressed { style.selected } else { style.hover }
+        if !part.styled && hover && !th.paint_fill(w, box, 3, style, fill) { return false }
+        let ink = if part.ink >= 0 { part.ink } else if hover { style.text } else { style.muted }
+        if command {
+            if !legend(w, p.face, part.content, names[i], ink) { return false }
+        } else if !icons.draw(w, symbols[i], part.content, ink) { return false }
+    }
+    height < 16 || ui.fill(w, ui.rect(right - width - 5, y + (height - 16) / 2, 1, 16), style.edge)
+}
+
+// Float a card over the terminal or dock a strip without resizing the
+// PTY. If a match occupies the preferred edge, swap to the opposite one.
 fn bar(w: *ui.Window, p: *Prompt, t: *term.Terminal) -> bool {
     let v = &t.view
     let area = v.area
+    var theme = v.visual.style
     let compact = area.width < 300 || area.height < 180
-    let height = if compact { 32 } else { 40 }
-    let bottom = area.y + area.height - height
-    let last = v.selected.end_y + t.grid.page.offset
-    let cover = v.selected.active && area.y + view.PAD_Y + (last + 1) * v.ch > bottom
-    let y = if cover { area.y } else { bottom }
-    let strip = ui.rect(area.x, y, area.width, height)
-    let edge = if cover { y + height - 1 } else { y }
-    if !ui.fill(w, strip, d.PANEL) || !ui.fill(w, ui.rect(area.x, edge, area.width, 1), d.RULE) { return false }
-    var left = area.x + 8
-    var right = area.x + area.width - 8
-    if !compact {
-        if !icons.draw(w, icons.Search, ui.rect(left, y, 28, height), d.QUIET) { return false }
+    let floating = v.visual.floating && area.width >= 200 && area.height >= 100
+    let margin = if floating { if compact { 6 } else { 14 } } else { 0 }
+    let height = if floating { if compact { 40 } else { 56 } } else if compact { 32 } else { 40 }
+    let width = if floating { grid.clamp(area.width - 2 * margin, 0, 544) } else { area.width }
+    var top = v.visual.search_top
+    let first = view.pad_y(v) + (v.selected.start_y + t.grid.page.offset) * v.ch
+    let last = view.pad_y(v) + (v.selected.end_y + t.grid.page.offset + 1) * v.ch
+    if v.selected.active && last > 0 && first < area.height {
+        if top && first < margin + height { top = false }
+        else if !top && last > area.height - margin - height { top = true }
+    }
+    let y = if top { area.y + margin } else { area.y + area.height - margin - height }
+    let x = if v.visual.align < 0 { area.x + margin } else if v.visual.align > 0 { area.x + area.width - margin - width }
+        else { area.x + (area.width - width) / 2 }
+    var strip = ui.rect(x, y, width, height)
+    let part = th.part(w, "jterm.search", strip, theme, if v.focused { th.FOCUSED } else { 0 })
+    if !part.ok { return false }
+    if part.ink >= 0 { theme.text = part.ink; theme.muted = part.ink }
+    if part.styled { strip = part.content }
+    else if floating {
+        if !th.card(w, strip, theme) { return false }
+        strip = th.key_content(strip, theme, false)
+    } else {
+        let edge = if top { y + height - 1 } else { y }
+        if !th.paint_fill(w, strip, 0, theme, theme.surface) || !ui.fill(w, ui.rect(x, edge, width, 1), theme.edge) { return false }
+    }
+    var left = strip.x + 8
+    var right = strip.x + strip.width - 8
+    let command = v.visual.command
+    let quiet = if part.ink >= 0 { part.ink } else { v.visual.quiet }
+    if command && strip.width >= 70 {
+        if !legend(w, p.face, ui.rect(left, strip.y, 18, strip.height), "/", theme.text) { return false }
+        left += 22
+    } else if !compact && strip.width >= 190 {
+        if !icons.draw(w, icons.Search, ui.rect(left, strip.y, 28, strip.height), quiet) { return false }
         left += 34
     }
-    if area.width >= 148 {
-        if !buttons(w, p, strip, if compact { 24 } else { 28 }) { return false }
+    let size = if compact { 24 } else if floating { 34 } else { 28 }
+    let needed = if command { 136 } else { size * 3 + 10 }
+    if strip.height > 0 && right - left >= needed + 48 {
+        if !buttons(w, p, strip, size, theme, command) { return false }
         right = p.actions[0].x - 10
     } else {
         p.controls = zeroed(ui.Controls)
         p.actions = zeroed([3]ui.Rect)
     }
-    if p.status.len > 0 {
+    if p.status.len > 0 && strip.height >= 18 {
         var label = zeroed(ui.Label)
         if !ui.prepare(w, &label, p.face, 14, mem.as_c_string(p.status)) { return ui.atlas_full(w) }
         if right - left >= label.width + 48 {
             right -= label.width
-            let ink = if p.matched { d.SECONDARY } else { d.RED }
-            if !ui.text(w, &label, right, y + (height - label.height) / 2, ink) {
+            let ink = if p.matched { theme.muted } else { v.visual.red }
+            if !ui.text(w, &label, right, strip.y + (strip.height - label.height) / 2, ink) {
                 ui.release(&label)
                 return false
             }
@@ -221,13 +267,12 @@ fn bar(w: *ui.Window, p: *Prompt, t: *term.Terminal) -> bool {
         }
         ui.release(&label)
     }
-    var theme = widgets.dark()
     theme.transparent = true
-    theme.muted = d.QUIET
-    let width = if right > left { right - left } else { 0 }
-    let box = ui.rect(left, y, width, height)
-    widgets.draw_field(w, p.field, box, p.face, if compact { 14 } else { 16 },
-        if compact { "Find" } else { "Find in output" }, v.focused, theme)
+    theme.muted = quiet
+    let box = ui.rect(left, strip.y, if right > left { right - left } else { 0 }, strip.height)
+    let px = grid.clamp(theme.font_size + 1, 10, if compact { 14 } else { 22 })
+    widgets.draw_field(w, p.field, box, p.face, px,
+        if command { "" } else if compact { "Find" } else { "Find in output" }, v.focused, theme)
 }
 
 pub fn paint(p: *Prompt, t: *term.Terminal, entries: **u8) -> bool {
@@ -239,10 +284,9 @@ pub fn paint(p: *Prompt, t: *term.Terminal, entries: **u8) -> bool {
         else { message(p, "") }
     }
     let w = t.window
-    if p.face == null {
-        p.face = ui.interface_font(w, entries, false)
-        if p.face == null { p.face = t.view.regular.face }
-    }
+    p.face = if t.view.visual.command { t.view.regular.face } else { t.view.visual.face }
+    if p.face == null { p.face = ui.interface_font(w, entries, false) }
+    if p.face == null { p.face = t.view.regular.face }
     if !view.paint_search(w, &t.view, &t.grid, p.matched) || !ui.clip(w, t.view.area) { return false }
     let ok = bar(w, p, t)
     if !ui.unclip(w) || !ok { return false }

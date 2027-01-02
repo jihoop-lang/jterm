@@ -1,14 +1,19 @@
+import "../project.jhp" { project }
 import gui as ui
+import gui.theme as th
 import "../mod.jhp" as term
 import "view.jhp" as view
+import "appearance.jhp" as look
+import "toolbar.jhp" as toolbar
 import "find.jhp" as find
 import "base64.jhp" as base64
 import "transfer.jhp" as wire
 import "pictures.jhp" as pictures
 import std.file
+import std.string { to_c }
 import std.arena as mem
 import std.bytes { equal, ascii_digit, length }
-import std.io { put, println, write_all }
+import std.io { put, write_all }
 import std.utf8 { decode_at }
 import libjihoop.linux *
 
@@ -16,7 +21,8 @@ const COLS = 96
 const ROWS = 28
 
 fn usage() -> *u8 {
-    `Usage: jterm [--font-size 9..48] [--app-id ID] [--title TITLE] [-e PROGRAM [ARG ...]]
+    `Usage: jterm [--theme NAME|PATH] [--font-size 9..48] [--app-id ID] [--title TITLE] [-e PROGRAM [ARG ...]]
+       jterm --check-theme NAME|PATH
        jterm --imgcat FILE
        jterm --help | --version
 
@@ -24,11 +30,15 @@ Run $SHELL (default /bin/sh) in a Wayland terminal.
 Use -e or -- to run a program with its arguments.
 Use --app-id for window rules (default io.github.jihoop-lang.jterm).
 Use --title to name the window (default jterm).
+Use --theme for iris, light, an installed theme or a JSON file.
+Use --check-theme to validate the settings and assets without a display.
 Use --imgcat inside jterm to print PNG, JPEG, GIF, BMP, QOI or lossless WebP.
 Use your desktop input method to switch languages.
 
 Shift+PageUp/PageDown   Scroll through output
 Ctrl+Shift+F            Find text in the current screen and scrollback
+Ctrl+Shift+P            Switch between Iris and Iris Light
+Ctrl+Shift+R            Reload the selected configuration
 Enter or Up             Find an older match
 Shift+Enter or Down     Find a newer match
 Escape                  Close Find and keep the match selected
@@ -38,19 +48,101 @@ Ctrl+Plus/Minus/0       Enlarge, shrink or reset the font
 `
 }
 
-fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena, entries: **u8) -> bool {
+struct Shell {
+    choice: str, pixels: i64, title: *u8
+    active: term.Appearance, bar: toolbar.Bar
+}
+
+fn read_theme(a: *mem.Arena, entries: **u8, choice: str, pixels: i64, dst: *look.Config) -> str {
+    var p = zeroed(th.Profile)
+    let load = th.load(a, entries, "jterm", choice, &p)
+    if load.len > 0 { return load }
+    let reason = look.configure(a, &p, true, dst)
+    if reason.len == 0 && pixels != 0 { dst.pixels = pixels }
+    reason
+}
+
+// The standalone window owns its icons. Embedded hosts manage their
+// own window-wide icon set, independent of a terminal appearance.
+fn prepare(a: *mem.Arena, w: *ui.Window, entries: **u8, config: *look.Config,
+           active: *term.Appearance, icons: *th.IconSet) -> str {
+    let reason = th.prepare_icons(a, w, &config.profile, icons)
+    if reason.len != 0 { return reason }
+    let problem = look.realize(a, w, entries, config, zeroed(term.Fonts), active)
+    if problem.len != 0 { th.release_icons(w, icons) }
+    problem
+}
+
+// Build the whole candidate, including the texture, before changing a
+// live terminal. Keyboard and paste queues remain owned by the session.
+fn reload(s: *Shell, t: *term.Terminal, entries: **u8, cycle: bool) {
+    let a = mem.arena()
+    defer mem.release(a)
+    let choice = if !cycle { s.choice } else if s.active.colors.light { "iris" } else { "light" }
+    var config = zeroed(look.Config)
+    var next = zeroed(term.Appearance)
+    var icons = zeroed(th.IconSet)
+    defer th.release_icons(t.window, &icons)
+    var reason = read_theme(a, entries, choice, s.pixels, &config)
+    if reason.len == 0 { reason = prepare(a, t.window, entries, &config, &next, &icons) }
+    if reason.len == 0 && !term.apply_in_area(t, toolbar.content(t.window, &next), &next) {
+        term.release_appearance(t.window, &next)
+        reason = "could not resize terminal"
+    }
+    if reason.len != 0 {
+        error(to_c(a, reason))
+        toolbar.notify(&s.bar, t, os_millis(), "Theme failed · kept previous", true)
+        return
+    }
+    th.apply_icons(t.window, &icons)
+    term.release_appearance(t.window, &s.active)
+    s.active = next
+    toolbar.setup(&s.bar, next.toolbar, s.title)
+    let name = if choice == "iris" { "Iris" } else { "Iris Light" }
+    toolbar.notify(&s.bar, t, os_millis(), if cycle { name } else { "Theme reloaded" }, false)
+}
+
+fn action(s: *Shell, t: *term.Terminal, p: *find.Prompt, entries: **u8, tool: look.Tool) -> bool {
+    if tool == look.Find { return find.capture(p, t, ui.Stroke('f', ui.CTRL | ui.SHIFT)) }
+    if tool == look.Reload || tool == look.Palette { reload(s, t, entries, tool == look.Palette); return true }
+    let code = if tool == look.ZoomIn { 43 } else if tool == look.ZoomOut { 45 } else { 48 }
+    term.event(t, ui.Stroke(code, ui.CTRL))
+}
+
+fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena, entries: **u8, s: *Shell) -> bool {
     let prompt = find.create(a)
+    toolbar.setup(&s.bar, s.active.toolbar, s.title)
+    defer toolbar.release(&s.bar)
     view.track(&app.view, a)
     var next_frame = 0
     var watches = zeroed([2]PollFd)
     while !app.ended {
         let now = os_millis()
         if app.dirty && now >= next_frame {
-            if !ui.clear(w, 0) || !find.paint(prompt, app, entries) || !ui.present(w) { return false }
+            let alpha = if app.view.visual.opacity < 100 { 0.0f32 } else { 1.0f32 }
+            if !ui.clear_alpha(w, 0, alpha) || !find.paint(prompt, app, entries) ||
+               !toolbar.paint(&s.bar, app, entries, prompt.active, now) || !ui.present(w) { return false }
             next_frame = now + 8
         }
         let wait = term.watch(app, &watches[0], if app.dirty { next_frame - now } else { -1 })
         let e = ui.poll_with_fds(w, wait, &watches[0], 2)
+        match e {
+            ui.Stroke(code, mods) => {
+                if mods == (ui.CTRL | ui.SHIFT) && (code == 114 || code == 82 || code == 112 || code == 80) {
+                    reload(s, app, entries, code == 112 || code == 80)
+                    continue
+                }
+            }
+            _ => {}
+        }
+        match toolbar.input(&s.bar, app, e) {
+            toolbar.Activate(tool) => {
+                if !action(s, app, prompt, entries, tool) { return false }
+                continue
+            }
+            toolbar.Used => { continue }
+            toolbar.Ignored => {}
+        }
         if find.capture(prompt, app, e) { continue }
         match e {
             ui.Quit => { return true }
@@ -59,10 +151,10 @@ fn run(w: *ui.Window, app: *term.Terminal, a: *mem.Arena, entries: **u8) -> bool
             ui.Timeout => { if !term.pump(app) { return false } }
             ui.Redraw => {
                 view.invalidate(&app.view)
-                if !term.resize(app, ui.rect(0, 0, w.width, w.height)) { return false }
+                if !term.resize(app, toolbar.content(w, &s.active)) { return false }
             }
             ui.Click(_, y) => {
-                if y < view.PAD_Y && ui.begin_move(w) { continue }
+                if y >= app.view.area.y && y < app.view.area.y + view.pad_y(&app.view) && ui.begin_move(w) { continue }
                 if !term.event(app, e) { return false }
             }
             _ => { if !term.event(app, e) { return false } }
@@ -107,30 +199,52 @@ fn valid_label(value: str) -> bool {
     true
 }
 
-fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64, id: str, title: *u8) -> i64 {
+fn terminal(a: *mem.Arena, args: **u8, entries: **u8, size: i64, id: str, title: *u8, choice: str) -> i64 {
+    let s = mem.alloc_one(Shell, a)
+    s.title = title
+    s.pixels = size
+    s.choice = choice
+    var config = zeroed(look.Config)
+    let reason = read_theme(a, entries, choice, size, &config)
+    if reason.len != 0 {
+        error(to_c(a, reason))
+        if choice.len > 0 { return 2 }
+        read_theme(a, entries, "iris", size, &config)
+    }
     let app = mem.alloc_one(term.Terminal, a)
     let w = mem.alloc_one(ui.Window, a)
-    let width = view.cell_width(size) * COLS + view.PAD_X * 2
-    let height = view.cell_height(size) * ROWS + view.PAD_Y * 2
+    let width = view.cell_width(config.pixels) * COLS + config.look.visual.pad_x * 2 + toolbar.width(&config.look)
+    let height = view.cell_height(config.pixels) * ROWS + config.look.visual.pad_y * 2 + toolbar.height(&config.look)
     var rc = 0
     if !ui.open_app(w, id, title, width, height, entries) { rc = error("could not open a Wayland window with Vulkan") }
     else if !ui.enable_keyboard(w) { rc = error("could not load the keyboard layout (libxkbcommon.so.0)") }
     else if !ui.minimum(w, 220, 130) { rc = error("could not initialize the terminal dimensions") }
     else {
         ui.enable_text_input(w, ui.TerminalText)
-        var font = zeroed(ui.CellFont)
-        font.pixels = size
-        rc = term.open(app, w, a, ui.rect(0, 0, w.width, w.height), font, args, entries)
+        var icons = zeroed(th.IconSet)
+        var problem = prepare(a, w, entries, &config, &s.active, &icons)
+        if problem.len != 0 && choice.len == 0 {
+            error(to_c(a, problem))
+            read_theme(a, entries, "iris", size, &config)
+            problem = prepare(a, w, entries, &config, &s.active, &icons)
+        }
+        if problem.len != 0 {
+            ui.close(w)
+            return error(to_c(a, problem))
+        }
+        th.apply_icons(w, &icons)
+        rc = term.open_styled(app, w, a, toolbar.content(w, &s.active), &s.active, args, entries)
         if rc == 1 { rc = error("could not open a PTY or load fonts. Check JIHOOP_GUI_ASSETS and JTERM_FONT") }
         else if rc != 0 {
             put(2, "jterm: ")
             put(2, args[0])
             put(2, if rc == 127 { ": command not found\n" } else { ": cannot execute\n" })
         } else {
-            if !run(w, app, a, entries) { rc = error("display or terminal I/O failed") }
+            if !run(w, app, a, entries, s) { rc = error("display or terminal I/O failed") }
             let status = term.close(app)
             if rc == 0 { rc = status }
         }
+        term.release_appearance(w, &s.active)
     }
     ui.close(w)
     rc
@@ -142,14 +256,19 @@ fn main(argc: i64, argv: **u8) -> i64 {
     let shell = term.shell(entries)
     var defaults: [2]*u8 = [shell, null]
     var args = &defaults[0]
-    var size = view.DEFAULT_SIZE
+    var size = 0
+    var choice: str = ""
     var id: str = "io.github.jihoop-lang.jterm"
     var title: *u8 = "jterm"
     var i = 1
     while i < argc {
         let arg = argv[i]
         if equal(arg, "--help") || equal(arg, "-h") { put(1, usage()); return 0 }
-        if equal(arg, "--version") { println("jterm 0.8.0"); return 0 }
+        if equal(arg, "--version") {
+            let p = project()
+            println(f"{p.name} {p.version}")
+            return 0
+        }
         if (equal(arg, "-e") || equal(arg, "--")) && i + 1 < argc {
             args = argv + i + 1
             break
@@ -165,6 +284,23 @@ fn main(argc: i64, argv: **u8) -> i64 {
             }
             if equal(arg, "--app-id") { id = value }
             else { title = label }
+        } else if (equal(arg, "--theme") || equal(arg, "--check-theme")) && i + 1 < argc {
+            i += 1
+            let value = argv[i]
+            if value == null || value[0] == 0 || !valid_label(str(value)) { put(2, usage()); return 2 }
+            choice = str(value)
+            if !equal(arg, "--theme") {
+                if i != 2 || argc != 3 { put(2, usage()); return 2 }
+                let a = mem.arena()
+                defer mem.release(a)
+                var config = zeroed(look.Config)
+                let reason = read_theme(a, entries, choice, 0, &config)
+                if reason.len > 0 { error(to_c(a, reason)); return 2 }
+                let issue = term.check_assets(a, &config.profile)
+                if issue.len != 0 { error(to_c(a, issue)); return 2 }
+                println("jterm theme OK")
+                return 0
+            }
         } else if equal(arg, "--font-size") && i + 1 < argc {
             i += 1
             let value = argv[i]
@@ -176,7 +312,7 @@ fn main(argc: i64, argv: **u8) -> i64 {
         i += 1
     }
     let a = mem.arena()
-    let rc = terminal(a, args, entries, size, id, title)
+    let rc = terminal(a, args, entries, size, id, title, choice)
     mem.release(a)
     rc
 }

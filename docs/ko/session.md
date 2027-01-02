@@ -66,6 +66,9 @@ PATH에 jsh가 있으면 `-e jsh`로 실행할 수도 있습니다. `-e` 또는 
 4,000바이트 이내의 UTF-8이며 ID는 비워 둘 수 없습니다. 다른 앱 안에서
 실행되는 터미널은 해당 창의 ID와 제목을 유지합니다.
 
+`--theme NAME|PATH`는 `-e`나 `--` 앞에 둡니다. 검색창과 도구 모음 배치, 배경, ANSI 팔레트는
+[jterm 꾸미기](themes.md)에서 설정할 수 있습니다.
+
 ## 화면과 글꼴
 
 실행에는 x86-64 또는 AArch64 Linux, glibc 2.34 이상, `libxkbcommon.so.0`,

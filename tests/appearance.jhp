@@ -1,0 +1,220 @@
+import "../testing/fixture.jhp" { font_entries }
+import "../mod.jhp" as term
+import "../src/grid.jhp" as grid
+import "../src/view.jhp" as view
+import "../src/toolbar.jhp" as toolbar
+import gui as ui
+import gui.theme as th
+import libjihoop.linux { os_ioctl, os_millis }
+import std.arena as mem
+import std.bytes { length }
+import std.string { to_c }
+import std.task { Context }
+import std.testing { expect, expect_equal }
+
+// Use separate parser storage so a stray pointer into the profile cannot
+// stay valid merely because the test shares one long-lived arena.
+fn load(ctx: *Context, w: *ui.Window, entries: **u8, raw: str) -> term.Appearance {
+    let a = mem.arena()
+    defer mem.release(a)
+    var p = zeroed(th.Profile)
+    expect_equal(th.parse(a, raw, "jterm", ctx.tmp, &p), "")
+    var look = zeroed(term.Appearance)
+    expect_equal(term.prepare_appearance(a, w, entries, &p, zeroed(term.Fonts), true, &look), "")
+    look
+}
+
+fn panel(ctx: *Context, w: *ui.Window, look: *term.Appearance) -> *term.Terminal {
+    let t = mem.alloc_one(term.Terminal, ctx.mem)
+    t.ended = true
+    t.window = w
+    view.use_fonts(&t.view, ctx.mem, look.fonts)
+    t.queue = mem.buffer(ctx.mem)
+    grid.init(&t.grid, ctx.mem, 30, 8)
+    expect(term.apply_in_area(t, toolbar.content(w, look), look))
+    t
+}
+
+fn paint(t: *term.Terminal) -> *u32 {
+    let w = t.window
+    expect(ui.clear_alpha(w, 0, 0.0f32) && term.paint(t) && ui.present(w))
+    let pixels = ui.read_pixels(w) as *u32
+    expect(pixels != null)
+    pixels
+}
+
+fn swatch(ctx: *Context) {
+    var tile = zeroed(ui.Window)
+    expect(ui.offscreen(&tile, 64, 48))
+    defer ui.close(&tile)
+    expect(ui.clear(&tile, 0xc91072) && ui.present(&tile))
+    expect(ui.capture_png(&tile, to_c(ctx.mem, format(ctx.mem, f"{ctx.tmp}/tile.png"))))
+}
+
+pub fn layers(ctx: *Context) {
+    let entries = font_entries(ctx)
+    swatch(ctx)
+    var w = zeroed(ui.Window)
+    expect(ui.offscreen(&w, 440, 280))
+    defer ui.close(&w)
+    var full = load(ctx, &w, entries, `{"apps":{"jterm":{
+        "background_image":"tile.png","image_opacity":100,"opacity":25}}}`)
+    var half = load(ctx, &w, entries, `{"apps":{"jterm":{
+        "background_image":"tile.png","image_opacity":50,"opacity":0}}}`)
+    var clear = load(ctx, &w, entries, `{"apps":{"jterm":{"opacity":50}}}`)
+    let t = panel(ctx, &w, &full)
+    let text: *u8 = " \x1b[48;2;23;25;34m \x1b[0m"
+    grid.feed(&t.grid, text, length(text))
+    view.track(&t.view, ctx.mem)
+    let left = 12 * w.pixels_w + 14
+    let first = paint(t)
+    expect_equal(first[left] as i64, 0xffc91072)
+    expect_equal(first[left + 10] as i64, 0xff171922)
+    expect(ui.stats(&w).full)
+    paint(t)
+    expect_equal(ui.stats(&w).render_pixels, 0)
+    var p = zeroed(th.Profile)
+    expect_equal(th.parse(ctx.mem, `{"apps":{"jterm":{"background_image":"missing.png"}}}`, "jterm", ctx.tmp, &p), "")
+    let saved = full.visual.image
+    expect(term.prepare_appearance(ctx.mem, &w, entries, &p, zeroed(term.Fonts), true, &full).len > 0)
+    expect(full.visual.image == saved && ui.valid_image(&w, saved))
+    expect(term.apply_appearance(t, &half))
+    term.release_appearance(&w, &full)
+    expect(!ui.valid_image(&w, saved))
+    let faded = paint(t)
+    let pixel = faded[left] as i64
+    expect((pixel >> 24) == 127 || (pixel >> 24) == 128)
+    expect(((pixel >> 16) & 255) >= 100 && ((pixel >> 16) & 255) <= 101)
+    expect_equal(faded[left + 10] as i64, 0xff171922)
+    expect(ui.stats(&w).full)
+    expect(term.apply_appearance(t, &clear))
+    term.release_appearance(&w, &half)
+    let translucent = paint(t)[left] as i64
+    expect((translucent >> 24) == 127 || (translucent >> 24) == 128)
+    expect_equal(translucent & 255, 17)
+    var graded = load(ctx, &w, entries, `{"overrides":{"jterm":{"gradients":{"background":["#f00","#00f"]}}}}`)
+    expect(term.apply_appearance(t, &graded))
+    let colors = paint(t)
+    expect((colors[0] as i64 & 0xff0000) >= 0xfe0000)
+    expect((colors[(w.pixels_h-1)*w.pixels_w] as i64 & 255) >= 254)
+    expect_equal(colors[left + 10] as i64, 0xff171922)
+    term.close(t)
+    term.release_appearance(&w, &graded)
+    term.release_appearance(&w, &clear)
+}
+
+pub fn cursor(ctx: *Context) {
+    let entries = font_entries(ctx)
+    var w = zeroed(ui.Window)
+    expect(ui.offscreen(&w, 420, 240))
+    defer ui.close(&w)
+    var look = load(ctx, &w, entries, `{"apps":{"jterm":{"cursor":"bar","cursor_color":"#f18",
+        "blink_ms":500,"padding_x":22,"padding_y":16,"scrollbar":"left","scrollbar_auto_hide":false}}}`)
+    defer term.release_appearance(&w, &look)
+    let t = panel(ctx, &w, &look)
+    let area = ui.rect(10, 12, 400, 210)
+    expect(term.apply_in_area(t, area, &look))
+    view.position(&t.view, &t.grid, 32 + 30, 28 + 46)
+    expect(t.view.mouse_x == 3 && t.view.mouse_y == 2)
+    let start = os_millis()
+    let first = paint(t)
+    let index = 36 * w.pixels_w + 32
+    expect_equal(first[index] as i64, 0xffff1188)
+    expect_equal(first[index + 3] as i64, 0xff171922)
+    expect(t.view.deadline >= start + 500 && t.view.deadline <= os_millis() + 500)
+    t.grid.cursor = 2
+    expect_equal(paint(t)[index + 3] as i64, 0xffff1188)
+    expect_equal(t.view.deadline, 0)
+    t.grid.cursor = 0
+    t.view.focused = false
+    paint(t)
+    expect_equal(t.view.deadline, 0)
+    t.view.focused = true
+    t.grid.hidden = true
+    paint(t)
+    expect_equal(t.view.deadline, 0)
+    for i in 0..26 { grid.feed(&t.grid, "\r\n", 2) }
+    expect(t.grid.page.history > 0)
+    view.track(&t.view, ctx.mem)
+    paint(t)
+    expect(ui.stats(&w).full)
+    paint(t)
+    expect_equal(ui.stats(&w).render_pixels, 0)
+    // The host installs window-scoped scrollbar rules. Repaint in the
+    // existing nonzero pane and keep its hit target across style changes.
+    var profile = zeroed(th.Profile)
+    let raw: str = `{"overrides":{"jterm":{"parts":{
+        "jterm.track":{"layers":[{"fill":"#254267"}]},
+        "jterm.thumb":{"layers":[{"fill":"#806421"},{"fill":"#9d5845","when":"pressed"}]}
+    }}}}`
+    expect_equal(th.parse(ctx.mem, raw, "jterm", ctx.tmp, &profile), "")
+    var icons = zeroed(th.IconSet)
+    expect_equal(th.prepare_icons(ctx.mem, &w, &profile, &icons), "")
+    th.apply_icons(&w, &icons)
+    view.invalidate(&t.view)
+    let styled = paint(t)
+    expect_equal(styled[30*w.pixels_w + 15] as i64, 0xff254267)
+    expect_equal(styled[185*w.pixels_w + 15] as i64, 0xff806421)
+    expect(!view.scroll_pointer(&t.view, &t.grid, ui.Click(407, 30), true, &t.dirty))
+    expect(view.scroll_pointer(&t.view, &t.grid, ui.Click(15, 30), true, &t.dirty))
+    expect(view.dragging(&t.view) && t.grid.page.offset > 0)
+    expect_equal(paint(t)[30*w.pixels_w + 15] as i64, 0xff9d5845)
+    expect(view.scroll_pointer(&t.view, &t.grid, ui.Release(15, 230), true, &t.dirty))
+    expect(!view.dragging(&t.view) && t.grid.page.offset == 0)
+    term.close(t)
+}
+
+fn check_size(t: *term.Terminal) {
+    var dims = zeroed([4]u16)
+    expect_equal(os_ioctl(t.session.fd, 0x5413, (&dims) as *u8), 0)
+    expect_equal(dims[0] as i64, t.grid.rows)
+    expect_equal(dims[1] as i64, t.grid.cols)
+    expect_equal(dims[2] as i64, t.grid.cols * t.grid.cw)
+    expect_equal(dims[3] as i64, t.grid.rows * t.grid.ch)
+}
+
+fn stop(t: *term.Terminal) { term.close(t); }
+
+pub fn batch(ctx: *Context) {
+    let entries = font_entries(ctx)
+    var w = zeroed(ui.Window)
+    expect(ui.offscreen(&w, 420, 500))
+    defer ui.close(&w)
+    var first = load(ctx, &w, entries, `{"base":"iris"}`)
+    defer term.release_appearance(&w, &first)
+    var next = load(ctx, &w, entries, `{"base":"light","apps":{"jterm":{"font_size":20}}}`)
+    defer term.release_appearance(&w, &next)
+    var one = zeroed(term.Terminal)
+    var two = zeroed(term.Terminal)
+    var argv: [4]*u8 = ["/bin/sh", "-c", "read line", null]
+    let old = ui.rect(10, 10, 400, 225)
+    let area = ui.rect(30, 20, 370, 215)
+    let bottom = ui.rect(10, 250, 400, 225)
+    expect_equal(term.open_styled(&one, &w, ctx.mem, old, &first, &argv[0], entries), 0)
+    defer stop(&one)
+    expect_equal(term.open_styled(&two, &w, ctx.mem, bottom, &first, &argv[0], entries), 0)
+    defer stop(&two)
+    expect(term.event(&one, ui.Stroke(43, ui.CTRL)))
+    expect(term.event(&one, ui.Commit("ab", 2)))
+    expect(term.event(&one, ui.Preedit("한", 3, 3, 3)))
+    one.view.selected.active = true
+    check_size(&one)
+    expect(!term.apply_many([&one, &one], [area, bottom], &next))
+    let fd = two.session.fd
+    two.session.fd = -1
+    let failed = !term.apply_many([&one, &two], [area, bottom], &next)
+    two.session.fd = fd
+    expect(failed)
+    check_size(&one)
+    check_size(&two)
+    expect(one.view.selected.active && one.view.area == old && one.view.regular.pixels == 18)
+    expect(one.grid.colors == first.colors && two.grid.colors == first.colors)
+    expect(term.apply_many([&one, &two], [area, bottom], &next))
+    check_size(&one)
+    check_size(&two)
+    expect(one.view.area == area && two.view.area == bottom)
+    expect(one.view.regular.pixels == 21 && two.view.regular.pixels == 20)
+    expect(one.grid.colors == next.colors && two.grid.colors == next.colors)
+    expect(one.queue.len == 2 && one.view.pending.len == 3 && !one.view.selected.active)
+    expect(ui.clear(&w, 0) && term.paint(&one) && term.paint(&two) && ui.present(&w))
+}

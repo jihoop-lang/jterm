@@ -10,6 +10,33 @@ import "pictures.jhp" as pictures
 
 pub const BG = d.CANVAS
 pub const FG = d.TEXT
+// The upper byte is outside the RGB gamut. These references travel with
+// the cell through scrollback, reflow, REP and saved cursors. A program's
+// truecolor matching a theme color must never acquire that color's role.
+pub const DEFAULT_FG = 0x1000000
+pub const DEFAULT_BG = 0x1000001
+const ANSI = 0x1000010
+
+pub struct Palette {
+    text: i64, background: i64, cursor: i64, light: bool, ansi: [16]i64
+}
+
+pub fn iris_palette() -> Palette {
+    Palette {
+        text: FG, background: BG, cursor: d.ACCENT, light: false,
+        ansi: [d.CONTROL, d.RED, d.GREEN, d.YELLOW, d.BLUE, d.VIOLET, d.CYAN, 0xd8d5cb,
+               d.QUIET, 0xffb7ac, 0xd1e7ac, 0xffdaa1, 0xb5d6f4, 0xe0c5f3, 0xa9e9de, 0xfffdf5],
+    }
+}
+
+pub fn rgb(p: *Palette, color: i64) -> i64 {
+    if color < DEFAULT_FG { return color }
+    if color == DEFAULT_BG { return p.background }
+    let slot = color - ANSI
+    if slot >= 0 && slot < p.ansi.len { return p.ansi[slot] }
+    p.text
+}
+
 pub const WIDTH = 512
 pub const HEIGHT = 256
 const LINES = 1024
@@ -25,9 +52,20 @@ pub const BOLD: u8 = 1
 pub const ITALIC: u8 = 2
 pub const UNDERLINE: u8 = 4
 pub const STRIKE: u8 = 8
+const FAINT: u8 = 16
+pub const INVISIBLE: u8 = 32
 pub struct Cell {
     text: [37]u8, bytes: u8, width: u8, flags: u8
     fg: u32, bg: u32
+}
+
+// Resolve faint text against the current background, including inverse
+// and explicit RGB combinations. Keep the original colors in the grid.
+pub fn foreground(p: *Palette, c: *Cell) -> i64 {
+    let ink = rgb(p, c.fg as i64)
+    if (c.flags & FAINT) == 0 { return ink }
+    let bg = rgb(p, c.bg as i64)
+    ((ink & 0xfefefe) >> 1) + ((bg & 0xfefefe) >> 1)
 }
 
 // A wrap can fall inside a tab or one column before a wide character.
@@ -44,12 +82,12 @@ pub struct Page {
 }
 pub struct Grid {
     cols: i64, rows: i64, page: Page, other: Page, alternate: bool, spare: *Row
-    ink: Style, graphics: bool, last: Cell
+    ink: Style, colors: Palette, graphics: bool, last: Cell
     // graphics designates G0. Shift Out selects G1 until the next Shift In.
     private g1_graphics: bool, private shifted: bool
     upper: i64, lower: i64, tabs: [WIDTH]bool
     hidden: bool, cursor: i64, autowrap: bool, origin: bool, insert: bool
-    app_keys: bool, modify_keys: i64, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool
+    app_keys: bool, modify_keys: i64, bracketed: bool, mouse: i64, sgr_mouse: bool, focus: bool, notify_palette: bool
     mode: i64, params: [32]i64, sub: [32]bool, index: i64, prefix: u8, intermediate: u8
     has_number: bool, overflow: bool
     bytes: [4]u8, used: i64, reply: *mem.Buffer
@@ -84,7 +122,7 @@ fn extent(r: *Row, cols: i64, background: bool) -> i64 {
     var n = cols
     while n > kept {
         let c = &r.cells[n - 1]
-        if c.width == 0 || c.bytes != 0 || (background && r.ending == HardBreak && c.bg as i64 != BG) { break }
+        if c.width == 0 || c.bytes != 0 || (background && r.ending == HardBreak && c.bg as i64 != DEFAULT_BG) { break }
         n -= 1
     }
     n
@@ -96,8 +134,8 @@ pub fn text_end(g: *Grid, y: i64) -> i64 { extent(row(&g.page, y), g.cols, false
 
 fn normal() -> Style {
     var s = zeroed(Style)
-    s.fg = FG
-    s.bg = BG
+    s.fg = DEFAULT_FG
+    s.bg = DEFAULT_BG
     s
 }
 
@@ -147,6 +185,7 @@ fn hold_frame(g: *Grid) {
     f.alternate = g.alternate
     f.hidden = g.hidden
     f.cursor = g.cursor
+    f.colors = g.colors
     f.page = g.page
     f.page.lines = g.spare
     for y in 0..g.rows {
@@ -156,6 +195,19 @@ fn hold_frame(g: *Grid) {
     pictures.hold(g.art, f.art)
     // Repeated set requests cannot extend an unfinished batch forever.
     g.sync_until = os_millis() + 1000
+}
+
+fn report_theme(g: *Grid) {
+    if g.reply.len + 9 <= 8192 {
+        mem.append_string(g.reply, if g.colors.light { "\x1b[?997;2n" } else { "\x1b[?997;1n" })
+    }
+}
+
+pub fn set_palette(g: *Grid, colors: Palette) {
+    if g.colors == colors { return }
+    g.colors = colors
+    if g.notify_palette { report_theme(g) }
+    if g.sync_until != 0 { g.frame.colors = colors }
 }
 
 pub fn show_frame(g: *Grid) {
@@ -220,11 +272,11 @@ fn size_page(p: *Page, g: *Grid, cols: i64, rows: i64, history: bool) {
     while y < rows {
         let r = row(p, y)
         if y >= kept {
-            clear_line(r, 0, cols, BG)
+            clear_line(r, 0, cols, DEFAULT_BG)
             r.ending = HardBreak
         } else if old_cols != cols {
-            if cols > old_cols { clear_line(r, old_cols, cols, BG) }
-            else if r.cells[cols - 1].width == 2 { clear_line(r, cols - 1, cols, BG) }
+            if cols > old_cols { clear_line(r, old_cols, cols, DEFAULT_BG) }
+            else if r.cells[cols - 1].width == 2 { clear_line(r, cols - 1, cols, DEFAULT_BG) }
             r.ending = HardBreak
         }
         y += 1
@@ -257,6 +309,7 @@ fn defaults(g: *Grid) {
     g.mouse = 0
     g.sgr_mouse = false
     g.focus = false
+    g.notify_palette = false
     g.origin = false
     g.insert = false
     g.graphics = false
@@ -269,6 +322,7 @@ fn defaults(g: *Grid) {
 
 pub fn init(g: *Grid, a: *mem.Arena, cols: i64, rows: i64) {
     *g = zeroed(Grid)
+    g.colors = iris_palette()
     g.page.lines = mem.alloc_array(Row, a, LINES)
     g.spare = mem.alloc_array(Row, a, LINES)
     g.page.capacity = LINES
@@ -500,8 +554,8 @@ fn put(g: *Grid, s: *u8, n: i64) {
     let ink = &g.ink
     var c = blank(if ink.reverse { ink.fg } else { ink.bg })
     c.fg = (if ink.reverse { ink.bg } else { ink.fg }) as u32
-    if ink.faint { c.fg = ((c.fg & 0xfefefe) >> 1) + ((c.bg & 0xfefefe) >> 1) }
-    if ink.invisible { c.fg = c.bg }
+    if ink.invisible { c.fg = c.bg; c.flags = c.flags | INVISIBLE }
+    else if ink.faint { c.flags = c.flags | FAINT }
     if ink.bold { c.flags = c.flags | BOLD }
     if ink.italic { c.flags = c.flags | ITALIC }
     if ink.underline { c.flags = c.flags | UNDERLINE }

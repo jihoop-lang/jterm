@@ -1,3 +1,4 @@
+import "appearance.jhp" as appearance
 import "../testing/fixture.jhp" { assets, font_entries }
 import "images.jhp" { drawing, sync_drawing }
 import "graphics.jhp" as graphics
@@ -148,3 +149,12 @@ pub fn test_family(ctx: *Context) {
     term.close(&t)
     ui.close(&w)
 }
+
+// Keep explicit cell backgrounds opaque over live wallpaper and transparency changes.
+pub fn test_theme_layers(ctx: *Context) { appearance.layers(ctx) }
+
+// Respect cursor settings, the embedded origin and the left scrollbar.
+pub fn test_theme_cursor(ctx: *Context) { appearance.cursor(ctx) }
+
+// Apply multiple embedded PTY appearances together, including a failed resize.
+pub fn test_theme_batch(ctx: *Context) { appearance.batch(ctx) }

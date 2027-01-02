@@ -67,6 +67,10 @@ window switcher. Put both options before `-e` or `--`. Use UTF-8, up to
 4,000 bytes per value, and a nonempty ID. Embedded terminals keep the
 host window's identity.
 
+Place `--theme NAME|PATH` before `-e` or `--`.
+See [Customize jterm](themes.md) for toolbar and search placement,
+backgrounds, live switching and ANSI colors.
+
 ## Display and fonts
 
 The runtime needs x86-64 or AArch64 Linux, glibc 2.34 or later,

@@ -1,9 +1,11 @@
 import gui as ui
-import gui.design as d
+import gui.theme as th
+import "appearance.jhp" as look
 import "grid.jhp" as grid
 
 pub struct Scrollbar { private hot: bool, private held: bool, private grip: i64, private last_y: i64 }
 
+pub fn dragging(b: *Scrollbar) -> bool { b.held }
 pub fn active(b: *Scrollbar) -> bool { b.hot || b.held }
 
 fn thumb(r: ui.Rect, g: *grid.Grid) -> ui.Rect {
@@ -58,14 +60,20 @@ pub fn input(b: *Scrollbar, g: *grid.Grid, r: ui.Rect, e: ui.Event, enabled: boo
     true
 }
 
-pub fn draw(w: *ui.Window, b: *Scrollbar, g: *grid.Grid, r: ui.Rect) -> bool {
-    if g.page.history == 0 { return true }
+pub fn draw(w: *ui.Window, b: *Scrollbar, g: *grid.Grid, r: ui.Rect, v: *look.Visual) -> bool {
+    if g.page.history == 0 || r.height == 0 { return true }
     let show = active(b)
-    if !show && g.page.offset == 0 { return true }
-    if r.height == 0 { return true }
+    if !show && g.page.offset == 0 && v.rail_auto { return true }
+    let style = &v.style
     let t = thumb(r, g)
-    if !show { return ui.fill(w, ui.rect(t.x + 5, t.y, 3, t.height), d.QUIET) }
-    let ink = if b.held { d.ACCENT } else { d.SECONDARY }
-    ui.fill(w, ui.rect(r.x + 6, r.y, 1, r.height), d.RULE) &&
-    ui.fill(w, ui.rect(t.x + 4, t.y, 5, t.height), ink)
+    let flags = (if b.hot { th.HOVER } else { 0 }) | (if b.held { th.PRESSED } else { 0 })
+    let track = th.part(w, "jterm.track", r, *style, flags)
+    if !track.ok { return false }
+    if !track.styled && show && !ui.fill(w, ui.rect(r.x + r.width / 2, r.y, 1, r.height), style.edge) { return false }
+    let handle = th.part(w, "jterm.thumb", t, *style, flags)
+    if !handle.ok || handle.styled { return handle.ok }
+    let width = grid.clamp(if show { t.width * 5 / 12 } else { t.width / 4 }, 2, t.width)
+    let grip = ui.rect(t.x + (t.width - width + 1) / 2, t.y, width, t.height)
+    let ink = if b.held { style.accent } else if show { style.muted } else { v.quiet }
+    ui.fill(w, grip, ink)
 }
