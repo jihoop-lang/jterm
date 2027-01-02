@@ -29,7 +29,7 @@ fn main(argc: i64, argv: **u8) {
     expect(ui.stats(&a.w).full)
     grid.feed(&g, "x", 1)
     compare(&a, &b, &g)
-    // App, gui and compositor must share the same locked canvas types.
+    // App, gui and compositor must share the same canvas types.
     let target: *canvas.Window = &a.w
     expect_equal(canvas.stats(target).render_pixels, 460)
     compare(&a, &b, &g)

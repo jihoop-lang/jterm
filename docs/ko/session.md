@@ -2,7 +2,7 @@
 
 ## Jihoop으로 설치하기
 
-Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 준비하세요.
+Git과 [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main)을 준비하세요.
 Jihoop은 [project.jhp](../../project.jhp)에 지정한 실행 파일을 빌드하고
 gui에 들어 있는 Jihoop Gori와 Gori Mono를 함께 설치합니다. 설치에 jway는 필요하지 않습니다.
 
@@ -19,8 +19,8 @@ jihoop tool run jterm
 ## 소스 빌드와 프로그램 실행
 
 jterm 저장소에서 `jihoop build`를 실행하면 [build.jhp](../../build.jhp)가
-터미널을 빌드합니다. 처음 빌드할 때 [jihoop.lock](../../jihoop.lock)에 기록한
-커밋으로 canvas, compress, image, gui, tui를 가져옵니다.
+터미널을 빌드합니다. 처음 빌드할 때 canvas, compress, image, gui, tui의
+`main` 브랜치를 가져옵니다. `jihoop fetch`로 갱신할 수 있습니다.
 `out/assets`는 빌드에 사용한 gui의 글꼴 디렉터리를 가리킵니다.
 
 ```sh
@@ -28,11 +28,11 @@ jihoop build
 ./out/jterm
 ```
 
-Jihoop 작업 공간에서는 옆 저장소의 Git 이력에서 고정된 커밋을 가져와
+Jihoop 작업 공간에서는 옆 저장소의 `main` 브랜치를 가져와
 GitHub에 접속하지 않고 빌드할 수 있습니다. 작업 공간 루트에서 실행하세요.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --locked --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```

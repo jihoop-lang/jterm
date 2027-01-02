@@ -2,7 +2,7 @@
 
 ## Install with Jihoop
 
-Use Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later.
+Use Git and [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main).
 Jihoop builds the entry in [project.jhp](../project.jhp) and installs Jihoop Gori
 and Gori Mono from gui. Installation needs no jway checkout.
 
@@ -21,7 +21,7 @@ Add `$HOME/.local/bin` to PATH to run `jterm` directly with the default prefix.
 
 Run `jihoop build` in the jterm checkout to build the terminal with
 [build.jhp](../build.jhp). The first build fetches canvas, compress, image, gui
-and tui at the revisions in [jihoop.lock](../jihoop.lock).
+and tui from `main`. Run `jihoop fetch` to refresh them.
 `out/assets` points to the fonts in the selected gui checkout.
 
 ```sh
@@ -29,11 +29,11 @@ jihoop build
 ./out/jterm
 ```
 
-In a Jihoop workspace, you can obtain the exact commits from sibling Git
-histories without contacting GitHub. Run from the workspace root.
+In a Jihoop workspace, you can fetch `main` from sibling Git
+repositories without contacting GitHub. Run from the workspace root.
 
 ```sh
-(cd jterm && ../jihoop/out/jihoop fetch --locked --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
+(cd jterm && ../jihoop/out/jihoop fetch --local canvas ../canvas --local compress ../compress --local image ../image --local gui ../gui --local tui ../tui)
 jihoop -C jterm build --offline
 ./jterm/out/jterm
 ```
