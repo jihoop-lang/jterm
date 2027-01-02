@@ -1,11 +1,12 @@
 import "../src/grid.jhp" *
 import gui.design as d
+import "../testing/colors.jhp" { osc_rgb }
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
 import std.string { view }
 import std.task { Context }
 import std.testing { expect, expect_equal }
-import std.text { join }
+import std.text { ends_with, join }
 
 fn send(g: *Grid, s: *u8) {
     var i = 0
@@ -111,10 +112,10 @@ pub fn test_theme_queries(ctx: *Context) {
     expect_equal(g.reply.len, 0)
     send(&g, "\\\x1b]11;?\x07\x1b[?996n\x1b[6n")
     expect_equal(str(view(g.reply)), join(ctx.mem, [
-        "\x1b]10;rgb:f1f1/efef/e8e8\x1b\\",
-        "\x1b]11;rgb:1919/1919/1818\x1b\\",
-        "\x1b]12;rgb:ffff/7373/4949\x1b\\",
-        "\x1b]11;rgb:1919/1919/1818\x07",
+        format(ctx.mem, f"\x1b]10;rgb:{osc_rgb(ctx.mem, d.TEXT)}\x1b\\"),
+        format(ctx.mem, f"\x1b]11;rgb:{osc_rgb(ctx.mem, d.CANVAS)}\x1b\\"),
+        format(ctx.mem, f"\x1b]12;rgb:{osc_rgb(ctx.mem, d.ACCENT)}\x1b\\"),
+        format(ctx.mem, f"\x1b]11;rgb:{osc_rgb(ctx.mem, d.CANVAS)}\x07"),
         "\x1b[?997;1n", "\x1b[1;3R"
     ], ""))
     expect(g.page.wrap && g.page.y == 0)
@@ -130,14 +131,14 @@ pub fn test_palette_queries(ctx: *Context) {
     init(&g, ctx.mem, 8, 2)
     send(&g, "\x1b]4;1;?;196;?;232;?\x07")
     expect_equal(str(view(g.reply)), join(ctx.mem, [
-        "\x1b]4;1;rgb:f5f5/8d8d/8080\x07",
+        format(ctx.mem, f"\x1b]4;1;rgb:{osc_rgb(ctx.mem, d.RED)}\x07"),
         "\x1b]4;196;rgb:ffff/0000/0000\x07",
         "\x1b]4;232;rgb:0808/0808/0808\x07"
     ], ""))
     g.reply.len = 0
     send(&g, "\x1b]4;000;?;16;?;255;?\x1b\\")
     expect_equal(str(view(g.reply)), join(ctx.mem, [
-        "\x1b]4;0;rgb:2d2d/2d2d/2b2b\x1b\\",
+        format(ctx.mem, f"\x1b]4;0;rgb:{osc_rgb(ctx.mem, d.CONTROL)}\x1b\\"),
         "\x1b]4;16;rgb:0000/0000/0000\x1b\\",
         "\x1b]4;255;rgb:eeee/eeee/eeee\x1b\\"
     ], ""))
@@ -159,7 +160,7 @@ pub fn test_color_recovery(ctx: *Context) {
     send(&g, "\x1b]4")
     for i in 0..256 { send(&g, ";1;?") }
     send(&g, "\x07B\x1b]4;1;?\x07")
-    expect(equal(mem.as_c_string(g.reply), "\x1b[0n\x1b]4;1;rgb:f5f5/8d8d/8080\x07"))
+    expect_equal(str(view(g.reply)), format(ctx.mem, f"\x1b[0n\x1b]4;1;rgb:{osc_rgb(ctx.mem, d.RED)}\x07"))
     expect(has(&g, 0, 0, "A") && has(&g, 1, 0, "B"))
 }
 
@@ -167,15 +168,15 @@ pub fn test_color_recovery(ctx: *Context) {
 pub fn test_color_budget(ctx: *Context) {
     var g = zeroed(Grid)
     init(&g, ctx.mem, 8, 2)
-    let answer = "\x1b]4;1;rgb:f5f5/8d8d/8080\x1b\\"
+    let answer = format(ctx.mem, f"\x1b]4;1;rgb:{osc_rgb(ctx.mem, d.RED)}\x1b\\")
     for i in 0..200 { send(&g, "\x1b]4;1;?;1;?\x1b\\") }
     // After 157 pairs only one of the next two replies would fit.
-    expect_equal(length(answer), 26)
+    expect_equal(answer.len, 26)
     expect_equal(g.reply.len, 157 * 52)
-    expect(equal_bytes(g.reply.data + g.reply.len - length(answer), answer, length(answer)))
+    expect(ends_with(str(view(g.reply)), answer))
     g.reply.len = 0
     send(&g, "\x1b]4;1;?\x1b\\")
-    expect(equal(mem.as_c_string(g.reply), answer))
+    expect_equal(str(view(g.reply)), answer)
 }
 
 // Follow the cursor through resizing, wrapping and scrollback rollover.

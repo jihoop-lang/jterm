@@ -3,6 +3,8 @@ import "../src/pictures.jhp" as pictures
 import "../src/view.jhp" as view
 import "../src/base64.jhp" as base64
 import gui as ui
+import gui.design as design
+import "../testing/colors.jhp" { osc_rgb }
 import std.arena as mem
 import std.bytes { length, equal, equal_bytes }
 import std.testing { expect, expect_equal, expect_command, exact }
@@ -96,7 +98,9 @@ fn color_interleave(g: *grid.Grid, a: *mem.Arena) -> i64 {
     expect(g.transfer.more && g.art.count == 0)
     send(g, "\x1b_Gm=0;/w==\x1b\\")
     expect(!g.transfer.more && g.art.count == 1 && g.art.cost == 4)
-    expect(equal(mem.as_c_string(g.reply), "\x1b]11;rgb:1919/1919/1818\x07\x1b]4;196;rgb:ffff/0000/0000\x1b\\\x1b_Gi=8;OK\x1b\\"))
+    let bg = osc_rgb(a, design.CANVAS)
+    let expected = format(a, f"\x1b]11;rgb:{bg}\x07\x1b]4;196;rgb:ffff/0000/0000\x1b\\\x1b_Gi=8;OK\x1b\\")
+    expect_equal(str(bytes_view(g.reply)), expected)
     0
 }
 

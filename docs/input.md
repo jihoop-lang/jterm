@@ -145,7 +145,8 @@ Programs can check the theme before choosing colors. The query
 and 12 report the default text, background and cursor colors even when
 an application has set different colors for the current text.
 
-For example, `OSC 11 ; ? BEL` returns `OSC 11 ; rgb:1919/1919/1818 BEL`.
+For example, with a background of `#171922`, `OSC 11 ; ? BEL` returns
+`OSC 11 ; rgb:1717/1919/2222 BEL`.
 OSC 4 accepts palette indices from 0 through 255. A request such as
 `OSC 4 ; 1 ; ? ; 196 ; ? ST` gets two replies in order. Each response
 uses the same terminator as the request. Spaces here separate fields

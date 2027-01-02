@@ -1,0 +1,13 @@
+import std.arena { Arena, alloc_slice }
+
+// Scale the GUI palette to the 16-bit channels in an OSC color report.
+pub fn osc_rgb(a: *Arena, color: i64) -> str {
+    let digits = "0123456789abcdef"
+    let text = alloc_slice(u8, a, 14)
+    for i in 0..3 {
+        let value = ((color >> (16 - 8 * i)) & 255) * 257
+        if i > 0 { text[5 * i - 1] = '/' }
+        for j in 0..4 { text[5 * i + j] = digits[(value >> (12 - 4 * j)) & 15] }
+    }
+    str(text)
+}
